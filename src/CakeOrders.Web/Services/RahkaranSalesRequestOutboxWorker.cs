@@ -70,10 +70,15 @@ public sealed class RahkaranSalesRequestOutboxWorker(
                 item.LastError = "پردازش بیش از حد مجاز در وضعیت در حال اجرا ماند؛ وضعیت سمت راهکاران باید پیش از ارسال مجدد بررسی شود.";
             }
 
+            // Gate dispatch until either no deposit is requested or the requested deposit is collected.
             var candidate = await db.RahkaranSalesRequestOutbox
-                .FromSqlRaw(@"SELECT TOP (1) * FROM [RahkaranSalesRequestOutbox] WITH (UPDLOCK, READPAST, ROWLOCK)
-                              WHERE [Status] = 1 AND ([NextAttemptAtUtc] IS NULL OR [NextAttemptAtUtc] <= SYSUTCDATETIME())
-                              ORDER BY [CreatedAtUtc], [Id]")
+                .FromSqlRaw(@"SELECT TOP (1) o.*
+                              FROM [RahkaranSalesRequestOutbox] o WITH (UPDLOCK, READPAST, ROWLOCK)
+                              INNER JOIN [Orders] ord ON ord.[Id] = o.[OrderId]
+                              WHERE o.[Status] = 1
+                                AND (o.[NextAttemptAtUtc] IS NULL OR o.[NextAttemptAtUtc] <= SYSUTCDATETIME())
+                                AND (ord.[RequestedDepositAmount] <= 0 OR ord.[DepositAmount] >= ord.[RequestedDepositAmount])
+                              ORDER BY o.[CreatedAtUtc], o.[Id]")
                 .FirstOrDefaultAsync(ct);
 
             if (candidate is not null)
