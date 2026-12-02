@@ -1,8 +1,10 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 
 namespace CakeOrders.Infrastructure.Rahkaran;
@@ -10,6 +12,7 @@ namespace CakeOrders.Infrastructure.Rahkaran;
 /// <summary>
 /// Owns one authenticated Rahkaran session and the CookieContainer shared by
 /// every Rahkaran HTTP client in this application process.
+/// Performs RSA PKCS#1 v1.5 login plus Retail CashierLogin activation.
 /// </summary>
 public sealed class RahkaranAuthenticationSession : IDisposable
 {
@@ -17,11 +20,18 @@ public sealed class RahkaranAuthenticationSession : IDisposable
     private const string LoginPath = "Services/Framework/AuthenticationService.svc/login";
     private const string AuthenticationProbePath =
         "ReceiptAndPayment/TreasuryStructure/Services/TreasuryStructureService.svc/GetAllCashes";
+    private const string CashierLoginPath =
+        "Services/Retail/RetailAuthenticationService.svc/CashierLogin";
+
+    private static readonly TimeSpan SessionLifetime = TimeSpan.FromMinutes(20);
+    private static readonly TimeSpan CashierRefreshInterval = TimeSpan.FromMinutes(5);
 
     private readonly RahkaranOptions _options;
     private readonly HttpClient _authenticationClient;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile bool _authenticated;
+    private DateTimeOffset _authenticatedAtUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _cashierActivatedAtUtc = DateTimeOffset.MinValue;
 
     public CookieContainer Cookies { get; }
 
@@ -31,14 +41,12 @@ public sealed class RahkaranAuthenticationSession : IDisposable
     {
         Cookies = cookies;
         _options = options.Value;
-
         var handler = new HttpClientHandler
         {
             CookieContainer = Cookies,
             UseCookies = true,
             AllowAutoRedirect = true
         };
-
         _authenticationClient = new HttpClient(handler)
         {
             Timeout = TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 5, 120))
@@ -47,27 +55,16 @@ public sealed class RahkaranAuthenticationSession : IDisposable
 
     public async Task EnsureAuthenticatedAsync(CancellationToken cancellationToken)
     {
-        if (_authenticated)
+        if (IsSessionFresh())
             return;
 
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (_authenticated)
+            if (IsSessionFresh())
                 return;
 
-            if (!_options.Enabled)
-                throw new InvalidOperationException(
-                    "Rahkaran integration is disabled. Set Rahkaran:Enabled=true only after configuring credentials and validating the environment.");
-
-            if (string.IsNullOrWhiteSpace(_options.Username) ||
-                string.IsNullOrWhiteSpace(_options.Password))
-                throw new InvalidOperationException(
-                    "Rahkaran credentials are not configured. Set Rahkaran__Username and Rahkaran__Password as protected server environment variables.");
-
-            if (!Uri.TryCreate(_options.ServiceBaseUrl, UriKind.Absolute, out var baseUri) ||
-                (baseUri.Scheme != Uri.UriSchemeHttps && baseUri.Scheme != Uri.UriSchemeHttp))
-                throw new InvalidOperationException("Rahkaran:ServiceBaseUrl is not a valid absolute HTTP(S) URL.");
+            var baseUri = ValidateConfiguration();
 
             // Step 1: obtain a fresh server session and its RSA public key.
             using var sessionResponse = await _authenticationClient.GetAsync(
@@ -76,7 +73,6 @@ public sealed class RahkaranAuthenticationSession : IDisposable
 
             var session = await sessionResponse.Content.ReadFromJsonAsync<RahkaranSessionResponse>(
                 cancellationToken: cancellationToken);
-
             if (session is null ||
                 string.IsNullOrWhiteSpace(session.Id) ||
                 string.IsNullOrWhiteSpace(session.Rsa?.M) ||
@@ -109,18 +105,30 @@ public sealed class RahkaranAuthenticationSession : IDisposable
             // Step 3: login. HttpClientHandler stores Set-Cookie headers automatically.
             using var loginResponse = await _authenticationClient.PostAsJsonAsync(
                 new Uri(baseUri, LoginPath), loginPayload, cancellationToken);
-            loginResponse.EnsureSuccessStatusCode();
+            if (!loginResponse.IsSuccessStatusCode)
+            {
+                var headerErr = ExtractHeaderErrorSummary(loginResponse.Headers);
+                var bodyText = await loginResponse.Content.ReadAsStringAsync(cancellationToken);
+                throw new HttpRequestException(
+                    $"Rahkaran login returned {(int)loginResponse.StatusCode}: {headerErr ?? bodyText}");
+            }
 
             // Step 4: verify the authenticated cookie against a protected endpoint.
-            // A successful login HTTP response alone is not treated as proof of authentication.
             using var probeResponse = await _authenticationClient.GetAsync(
                 new Uri(baseUri, AuthenticationProbePath), cancellationToken);
             if (probeResponse.StatusCode == HttpStatusCode.Unauthorized ||
                 probeResponse.StatusCode == HttpStatusCode.Forbidden)
                 throw new HttpRequestException(
                     $"Rahkaran login returned {(int)loginResponse.StatusCode}, but the protected GetAllCashes verification returned {(int)probeResponse.StatusCode}.");
-
             probeResponse.EnsureSuccessStatusCode();
+
+            // Step 5: activate Retail cash-register session via CashierLogin when MachineName is configured.
+            if (!string.IsNullOrWhiteSpace(_options.MachineName))
+            {
+                await ActivateCashierCoreAsync(baseUri, _options.MachineName.Trim(), cancellationToken);
+            }
+
+            _authenticatedAtUtc = DateTimeOffset.UtcNow;
             _authenticated = true;
         }
         finally
@@ -129,7 +137,128 @@ public sealed class RahkaranAuthenticationSession : IDisposable
         }
     }
 
-    public void Invalidate() => _authenticated = false;
+    public async Task EnsureCashierSessionAsync(CancellationToken cancellationToken)
+    {
+        await EnsureAuthenticatedAsync(cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(_options.MachineName))
+            return;
+
+        if ((DateTimeOffset.UtcNow - _cashierActivatedAtUtc) < CashierRefreshInterval)
+            return;
+
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if ((DateTimeOffset.UtcNow - _cashierActivatedAtUtc) < CashierRefreshInterval)
+                return;
+
+            var baseUri = ValidateConfiguration();
+            await ActivateCashierCoreAsync(baseUri, _options.MachineName.Trim(), cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task ActivateCashierCoreAsync(
+        Uri baseUri,
+        string machineName,
+        CancellationToken cancellationToken)
+    {
+        using var cashierResponse = await _authenticationClient.PostAsJsonAsync(
+            new Uri(baseUri, CashierLoginPath),
+            new RahkaranCashierLoginRequest { MachineName = machineName },
+            cancellationToken);
+
+        var bodyText = await cashierResponse.Content.ReadAsStringAsync(cancellationToken);
+        var headerError = ExtractHeaderErrorSummary(cashierResponse.Headers);
+
+        if (!cashierResponse.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"Rahkaran CashierLogin (machineName={machineName}) failed with HTTP {(int)cashierResponse.StatusCode}: {headerError ?? bodyText}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(headerError))
+        {
+            throw new HttpRequestException(
+                $"Rahkaran CashierLogin (machineName={machineName}) returned header error: {headerError}");
+        }
+
+        _cashierActivatedAtUtc = DateTimeOffset.UtcNow;
+    }
+
+    private bool IsSessionFresh() =>
+        _authenticated && (DateTimeOffset.UtcNow - _authenticatedAtUtc) < SessionLifetime;
+
+    private Uri ValidateConfiguration()
+    {
+        if (!_options.Enabled)
+            throw new InvalidOperationException(
+                "Rahkaran integration is disabled. Set Rahkaran:Enabled=true only after configuring credentials and validating the environment.");
+
+        if (string.IsNullOrWhiteSpace(_options.Username) ||
+            string.IsNullOrWhiteSpace(_options.Password))
+            throw new InvalidOperationException(
+                "Rahkaran credentials are not configured. Set Rahkaran__Username and Rahkaran__Password as protected server environment variables.");
+
+        if (!Uri.TryCreate(_options.ServiceBaseUrl, UriKind.Absolute, out var baseUri) ||
+            (baseUri.Scheme != Uri.UriSchemeHttps && baseUri.Scheme != Uri.UriSchemeHttp))
+            throw new InvalidOperationException("Rahkaran:ServiceBaseUrl is not a valid absolute HTTP(S) URL.");
+
+        return baseUri;
+    }
+
+    public static string? ExtractHeaderErrorSummary(HttpResponseHeaders headers)
+    {
+        string? rawCode = null;
+        string? rawMsg = null;
+
+        if (headers.TryGetValues("ERROR_CODE", out var codes) || headers.TryGetValues("error_code", out codes))
+            rawCode = codes.FirstOrDefault();
+
+        if (headers.TryGetValues("ERROR_MESSAGE", out var msgs) || headers.TryGetValues("error_message", out msgs))
+            rawMsg = msgs.FirstOrDefault();
+
+        if (string.IsNullOrWhiteSpace(rawMsg) && string.IsNullOrWhiteSpace(rawCode))
+            return null;
+
+        var decoded = DecodeBase64Utf8IfApplicable(rawMsg);
+        if (!string.IsNullOrWhiteSpace(rawCode) && !string.IsNullOrWhiteSpace(decoded))
+            return $"[کد {rawCode}] {decoded}";
+
+        return decoded ?? rawCode;
+    }
+
+    private static string? DecodeBase64Utf8IfApplicable(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return raw;
+
+        var trimmed = raw.Trim();
+        try
+        {
+            var bytes = Convert.FromBase64String(trimmed);
+            var text = Encoding.UTF8.GetString(bytes);
+            if (!string.IsNullOrEmpty(text) && !text.Contains('�'))
+                return text;
+        }
+        catch (FormatException)
+        {
+            // Value is plain text rather than Base64.
+        }
+
+        return trimmed;
+    }
+
+    public void Invalidate()
+    {
+        _authenticated = false;
+        _authenticatedAtUtc = DateTimeOffset.MinValue;
+        _cashierActivatedAtUtc = DateTimeOffset.MinValue;
+    }
 
     public void Dispose()
     {
@@ -154,5 +283,10 @@ public sealed class RahkaranAuthenticationSession : IDisposable
         public string SessionId { get; init; } = string.Empty;
         public string Username { get; init; } = string.Empty;
         public string Password { get; init; } = string.Empty;
+    }
+
+    private sealed class RahkaranCashierLoginRequest
+    {
+        [JsonPropertyName("machineName")] public string MachineName { get; init; } = string.Empty;
     }
 }

@@ -3,6 +3,7 @@ using System.Text;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
 using CakeOrders.Infrastructure.Rahkaran;
+using CakeOrders.Web.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -13,42 +14,60 @@ public sealed class RahkaranSalesRequestOutboxWorker(
     IOptions<RahkaranOptions> options,
     ILogger<RahkaranSalesRequestOutboxWorker> logger) : BackgroundService
 {
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan StaleProcessingTimeout = TimeSpan.FromMinutes(10);
     private readonly RahkaranOptions _options = options.Value;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!_options.Enabled || !_options.SalesRequestDispatchEnabled)
+        {
+            logger.LogInformation("Rahkaran sales request dispatcher is disabled (Enabled={Enabled}, SalesRequestDispatchEnabled={DispatchEnabled}).",
+                _options.Enabled, _options.SalesRequestDispatchEnabled);
+            return;
+        }
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                if (_options.Enabled && _options.SalesRequestDispatchEnabled)
-                    await ProcessOneAsync(stoppingToken);
+                await ProcessNextAsync(stoppingToken);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception ex) { logger.LogError(ex, "Rahkaran sales-request outbox cycle failed."); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Unexpected error while polling Rahkaran sales request outbox.");
+            }
 
-            await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+            await Task.Delay(PollInterval, stoppingToken);
         }
     }
 
-    private async Task ProcessOneAsync(CancellationToken ct)
+    private async Task ProcessNextAsync(CancellationToken ct)
     {
         long? outboxId = null;
+
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<CakeOrdersDbContext>();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-            // A worker crash after claiming an item is ambiguous: never resend it automatically.
+            var staleBefore = DateTime.UtcNow - StaleProcessingTimeout;
             var stale = await db.RahkaranSalesRequestOutbox
                 .Where(x => x.Status == RahkaranSalesRequestSyncStatus.Processing &&
-                            x.ProcessingStartedAtUtc < DateTime.UtcNow.AddMinutes(-10))
+                            x.ProcessingStartedAtUtc != null &&
+                            x.ProcessingStartedAtUtc < staleBefore)
                 .ToListAsync(ct);
+
             foreach (var item in stale)
             {
                 item.Status = RahkaranSalesRequestSyncStatus.NeedsReview;
+                item.ProcessingStartedAtUtc = null;
                 item.CompletedAtUtc = DateTime.UtcNow;
-                item.LastError = "پردازش قبلی بیش از ۱۰ دقیقه بدون نتیجه مانده است؛ برای جلوگیری از ثبت تکراری، ارسال خودکار متوقف شد و تطبیق دستی لازم است.";
+                item.LastError = "پردازش بیش از حد مجاز در وضعیت در حال اجرا ماند؛ وضعیت سمت راهکاران باید پیش از ارسال مجدد بررسی شود.";
             }
 
             var candidate = await db.RahkaranSalesRequestOutbox
@@ -80,11 +99,13 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CakeOrdersDbContext>();
         var masterData = scope.ServiceProvider.GetRequiredService<IRahkaranMasterDataClient>();
-        var client = scope.ServiceProvider.GetRequiredService<IRahkaranSalesRequestClient>();
+        var legacyClient = scope.ServiceProvider.GetRequiredService<IRahkaranSalesRequestClient>();
+        var retailClient = scope.ServiceProvider.GetRequiredService<IRahkaranRetailSalesOrderClient>();
 
         var entry = await db.RahkaranSalesRequestOutbox
             .Include(x => x.Order)
             .SingleOrDefaultAsync(x => x.Id == outboxId, ct);
+
         if (entry is null || entry.Status != RahkaranSalesRequestSyncStatus.Processing) return;
 
         try
@@ -93,8 +114,8 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             if (order.Status != OrderStatus.Confirmed)
                 throw new InvalidOperationException("درخواست فروش فقط برای سفارش تأییدشده مجاز است.");
 
-            var settings = await db.RahkaranIntegrationSettings.AsNoTracking().SingleOrDefaultAsync(x => x.Id == 1, ct)
-                ?? throw new InvalidOperationException("تنظیمات اتصال راهکاران ثبت نشده است.");
+            var settings = await db.RahkaranIntegrationSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct)
+                ?? throw new InvalidOperationException("تنظیمات اتصال راهکاران هنوز در سیستم ثبت نشده است.");
 
             if (string.IsNullOrWhiteSpace(order.RahkaranCustomerId))
             {
@@ -129,66 +150,14 @@ public sealed class RahkaranSalesRequestOutboxWorker(
                 _ => (null, null)
             };
 
-            var missing = new List<string>();
-            if (settings.SalesOfficeId is not > 0) missing.Add("مرکز فروش");
-            if (settings.SalesAreaId is not > 0) missing.Add("حوزه فروش");
-            if (settings.SalesTypeId is not > 0) missing.Add("نحوه فروش");
-            if (settings.SalesInventoryId is not > 0) missing.Add("انبار");
-            if (settings.SalesPlantId is not > 0) missing.Add("مرکز نگهداری");
-            if (settings.SalesCurrencyId is not > 0) missing.Add("ارز");
-            if (productId is not > 0) missing.Add("محصول متناظر نوع کیک");
-            if (unitId is not > 0) missing.Add("واحد کیلوگرم");
-            if (order.RequestedWeightKg <= 0 || order.PricePerKg < 0 || order.FinalAmount < 0)
-                missing.Add("مقادیر معتبر وزن/قیمت سفارش");
-            if (missing.Count > 0)
-                throw new InvalidOperationException("نگاشت یا داده‌های لازم تکمیل نیست: " + string.Join("، ", missing));
-
-            var localDate = new DateTimeOffset(order.CreatedAtUtc).ToOffset(TimeSpan.FromHours(3.5));
-            var milliseconds = localDate.ToUnixTimeMilliseconds();
-            var request = new RahkaranSaleRequest
+            if (_options.UseRetailSalesOrderApi)
             {
-                CustomerId = customerId.ToString(CultureInfo.InvariantCulture),
-                CurrencyId = settings.SalesCurrencyId!.Value.ToString(CultureInfo.InvariantCulture),
-                Date = $"/Date({milliseconds}+0330)/",
-                InventoryId = settings.SalesInventoryId!.Value.ToString(CultureInfo.InvariantCulture),
-                PlantId = settings.SalesPlantId!.Value.ToString(CultureInfo.InvariantCulture),
-                SalesOfficeId = settings.SalesOfficeId!.Value.ToString(CultureInfo.InvariantCulture),
-                SalesAreaId = settings.SalesAreaId!.Value.ToString(CultureInfo.InvariantCulture),
-                SalesTypeId = settings.SalesTypeId!.Value.ToString(CultureInfo.InvariantCulture),
-                PaymentAgreementId = settings.SalesPaymentAgreementId?.ToString(CultureInfo.InvariantCulture),
-                Price = order.FinalAmount,
-                NetPrice = order.FinalAmount,
-                Description = $"سفارش CakeOrders: {order.OrderNumber}",
-                Items =
-                [
-                    new RahkaranSaleRequestItem
-                    {
-                        ProductId = productId!.Value.ToString(CultureInfo.InvariantCulture),
-                        UnitId = unitId!.Value.ToString(CultureInfo.InvariantCulture),
-                        Quantity = order.RequestedWeightKg.ToString(CultureInfo.InvariantCulture),
-                        RequestedQuantity = order.RequestedWeightKg.ToString(CultureInfo.InvariantCulture),
-                        SalesAreaId = settings.SalesAreaId!.Value.ToString(CultureInfo.InvariantCulture),
-                        Fee = order.PricePerKg,
-                        Price = order.FinalAmount,
-                        NetPrice = order.FinalAmount,
-                        Description = $"کیک {order.CakeType} - {order.OrderNumber}"
-                    }
-                ]
-            };
-
-            // Once this POST starts, every non-success/ambiguous outcome is NeedsReview.
-            // There is intentionally no automatic retry because the remote server may have created the request.
-            var result = await client.PlacePendingAsync(request, ct);
-            if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SalesRequestId))
-                throw new InvalidOperationException(result.Error ?? "پاسخ راهکاران مبهم است؛ ارسال مجدد خودکار ممنوع است.");
-
-            entry.Status = RahkaranSalesRequestSyncStatus.Succeeded;
-            entry.RemoteSalesRequestId = result.SalesRequestId;
-            entry.CompletedAtUtc = DateTime.UtcNow;
-            entry.ProcessingStartedAtUtc = null;
-            entry.LastError = null;
-            order.RahkaranSalesRequestId = result.SalesRequestId;
-            await db.SaveChangesAsync(ct);
+                await DispatchRetailSalesOrderAsync(db, entry, order, settings, retailClient, customerId, productId, unitId, ct);
+            }
+            else
+            {
+                await DispatchLegacySaleRequestAsync(db, entry, order, settings, legacyClient, customerId, productId, unitId, ct);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -209,6 +178,287 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             entry.LastError = ex.Message.Length <= 2000 ? ex.Message : ex.Message[..2000];
             await db.SaveChangesAsync(ct);
         }
+    }
+
+    private async Task DispatchRetailSalesOrderAsync(
+        CakeOrdersDbContext db,
+        RahkaranSalesRequestOutbox entry,
+        Order order,
+        RahkaranIntegrationSettings settings,
+        IRahkaranRetailSalesOrderClient retailClient,
+        long customerId,
+        long? productId,
+        long? unitId,
+        CancellationToken ct)
+    {
+        var missing = new List<string>();
+        if (settings.SalesInventoryId is not > 0) missing.Add("انبار");
+        if (settings.SalesAreaId is not > 0) missing.Add("حوزه فروش");
+        if (settings.SalesCurrencyId is not > 0) missing.Add("ارز");
+        if (productId is not > 0) missing.Add("محصول متناظر نوع کیک");
+        if (unitId is not > 0) missing.Add("واحد کیلوگرم");
+        if (order.RequestedWeightKg <= 0 || order.PricePerKg < 0 || order.FinalAmount < 0)
+            missing.Add("مقادیر معتبر وزن/قیمت سفارش");
+        if (missing.Count > 0)
+            throw new InvalidOperationException("نگاشت یا داده‌های لازم Retail API تکمیل نیست: " + string.Join("، ", missing));
+
+        var inventoryId = settings.SalesInventoryId!.Value;
+        var salesAreaId = settings.SalesAreaId!.Value;
+        var currencyId = settings.SalesCurrencyId!.Value;
+
+        var prePaymentPercent = Math.Clamp(_options.RetailPrePaymentPercent, 0m, 100m);
+        var calculatedPrePayment = Math.Round(order.FinalAmount * prePaymentPercent / 100m, 0, MidpointRounding.AwayFromZero);
+
+        var policies = _options.RetailIncludePrePaymentPolicy
+            ? new List<RahkaranRetailPolicy>
+            {
+                RahkaranRetailPolicy.CreatePercentagePrePayment(
+                    _options.RetailPrePaymentPolicyId,
+                    _options.RetailPrePaymentConditionId,
+                    _options.RetailPrePaymentConditionRowId,
+                    currencyId,
+                    order.FinalAmount,
+                    prePaymentPercent,
+                    calculatedPrePayment)
+            }
+            : [];
+
+        var receipts = await BuildRetailReceiptsAsync(db, order, settings, ct);
+
+        var request = new RahkaranRetailSaveSalesOrderRequest
+        {
+            Document = new RahkaranRetailDocument
+            {
+                Id = 0,
+                InventoryId = inventoryId,
+                SalesAreaId = salesAreaId,
+                DocumentPatternId = _options.RetailDocumentPatternId,
+                DocumentType = _options.RetailDocumentType,
+                CustomerId = customerId,
+                Status = 1,
+                CurrencyId = currencyId,
+                Description = BuildRetailOrderDescription(order),
+                SettlementPolicyId = _options.RetailSettlementPolicyId,
+                Policies = policies,
+                Data = new RahkaranRetailDocumentData
+                {
+                    LoyaltyProgramId = _options.RetailLoyaltyProgramId,
+                    DiscountCards = []
+                },
+                Items =
+                [
+                    new RahkaranRetailDocumentItem
+                    {
+                        Id = 0,
+                        InventoryId = inventoryId,
+                        ProductId = productId!.Value,
+                        Quantity = order.RequestedWeightKg,
+                        UnitId = unitId!.Value,
+                        Fee = order.PricePerKg,
+                        Price = order.FinalAmount,
+                        Policies = []
+                    }
+                ]
+            },
+            Receipts = receipts,
+            Payments = []
+        };
+
+        // Once this POST starts, every non-success/ambiguous outcome is NeedsReview.
+        // There is intentionally no automatic retry because the remote server may have created the document.
+        var result = await retailClient.SaveSalesOrderAsync(request, ct);
+        if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SalesOrderId))
+            throw new InvalidOperationException(result.Error ?? "پاسخ Retail API راهکاران مبهم است؛ ارسال مجدد خودکار ممنوع است.");
+
+        entry.Status = RahkaranSalesRequestSyncStatus.Succeeded;
+        entry.RemoteSalesRequestId = result.SalesOrderId;
+        entry.RemoteSalesRequestNumber = result.SalesOrderNumber;
+        entry.CompletedAtUtc = DateTime.UtcNow;
+        entry.ProcessingStartedAtUtc = null;
+        entry.LastError = null;
+        order.RahkaranSalesRequestId = result.SalesOrderId;
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task<List<RahkaranRetailReceipt>> BuildRetailReceiptsAsync(
+        CakeOrdersDbContext db,
+        Order order,
+        RahkaranIntegrationSettings settings,
+        CancellationToken ct)
+    {
+        var receipts = new List<RahkaranRetailReceipt>();
+
+        var cashDeposits = await db.OrderCashPayments
+            .AsNoTracking()
+            .Where(x => x.OrderId == order.Id && x.Purpose == PaymentPurpose.Deposit && x.Amount > 0)
+            .OrderBy(x => x.ReceivedAtUtc)
+            .ToListAsync(ct);
+
+        foreach (var cash in cashDeposits)
+        {
+            var attrs = new List<RahkaranRetailReceiptAttr>();
+            if (!string.IsNullOrWhiteSpace(cash.ReceiptReference))
+                attrs.Add(new RahkaranRetailReceiptAttr { Key = "trackingNumber", Value = cash.ReceiptReference.Trim() });
+            if (!string.IsNullOrWhiteSpace(cash.Notes))
+                attrs.Add(new RahkaranRetailReceiptAttr { Key = "description", Value = cash.Notes.Trim() });
+
+            receipts.Add(new RahkaranRetailReceipt
+            {
+                Key = "Cash",
+                Amount = Math.Round(cash.Amount, 0, MidpointRounding.AwayFromZero),
+                Attr = attrs.Count > 0 ? attrs : null
+            });
+        }
+
+        var posDeposits = await db.PaymentTransactions
+            .AsNoTracking()
+            .Include(x => x.PosTerminal)
+            .Where(x => x.OrderId == order.Id &&
+                        x.Purpose == PaymentPurpose.Deposit &&
+                        x.Status == PaymentTransactionStatus.Succeeded &&
+                        x.Amount > 0)
+            .OrderBy(x => x.CompletedAtUtc ?? x.CreatedAtUtc)
+            .ToListAsync(ct);
+
+        foreach (var pos in posDeposits)
+        {
+            var txUnix = new DateTimeOffset(pos.CompletedAtUtc ?? pos.CreatedAtUtc).ToUnixTimeSeconds();
+            var bankId = _options.RetailEPaymentBankId;
+            var bankAccountId = settings.PosBankAccountId is > 0
+                ? settings.PosBankAccountId.Value
+                : _options.RetailEPaymentBankAccountId;
+
+            var attrs = new List<RahkaranRetailReceiptAttr>
+            {
+                new() { Key = "bankId", Value = bankId.ToString(CultureInfo.InvariantCulture) },
+                new() { Key = "bankAccountId", Value = bankAccountId.ToString(CultureInfo.InvariantCulture) },
+                new() { Key = "type", Value = _options.RetailEReceiptType.ToString(CultureInfo.InvariantCulture) },
+                new() { Key = "date", Value = txUnix.ToString(CultureInfo.InvariantCulture) }
+            };
+
+            if (!string.IsNullOrWhiteSpace(pos.TraceNumber))
+                attrs.Add(new RahkaranRetailReceiptAttr { Key = "trackingNumber", Value = pos.TraceNumber.Trim() });
+            if (!string.IsNullOrWhiteSpace(pos.Rrn))
+                attrs.Add(new RahkaranRetailReceiptAttr { Key = "transactionNumber", Value = pos.Rrn.Trim() });
+            if (!string.IsNullOrWhiteSpace(pos.PosTerminal?.TerminalCode))
+                attrs.Add(new RahkaranRetailReceiptAttr { Key = "terminalNumber", Value = pos.PosTerminal.TerminalNumber.Trim() });
+
+            receipts.Add(new RahkaranRetailReceipt
+            {
+                Key = "EReceipt",
+                Amount = Math.Round(pos.Amount, 0, MidpointRounding.AwayFromZero),
+                Attr = attrs
+            });
+        }
+
+        if (receipts.Count == 0 && order.DepositAmount > 0)
+        {
+            receipts.Add(new RahkaranRetailReceipt
+            {
+                Key = "Cash",
+                Amount = Math.Round(order.DepositAmount, 0, MidpointRounding.AwayFromZero)
+            });
+        }
+
+        return receipts;
+    }
+
+    private static string BuildRetailOrderDescription(Order order)
+    {
+        var filling = (order.HasBananaFilling, order.HasWalnutFilling) switch
+        {
+            (true, true) => "موز و گردو",
+            (true, false) => "موز",
+            (false, true) => "گردو",
+            _ => "بدون فیلینگ ویژه"
+        };
+
+        var parts = new List<string>
+        {
+            $"سفارش کیک شماره {order.OrderNumber}",
+            $"مشتری: {order.CustomerName ?? "-"} ({order.CustomerPhone ?? "-"})",
+            $"تحویل: {PersianDateTime.Format(order.DeliveryAt)}",
+            $"نوع: {order.CakeType}",
+            $"فیلینگ: {filling}"
+        };
+
+        if (!string.IsNullOrWhiteSpace(order.CakeText))
+            parts.Add($"نوشته کیک: {order.CakeText.Trim()}");
+        if (!string.IsNullOrWhiteSpace(order.DesignNotes))
+            parts.Add($"توضیحات: {order.DesignNotes.Trim()}");
+
+        return string.Join(" | ", parts);
+    }
+
+    private static async Task DispatchLegacySaleRequestAsync(
+        CakeOrdersDbContext db,
+        RahkaranSalesRequestOutbox entry,
+        Order order,
+        RahkaranIntegrationSettings settings,
+        IRahkaranSalesRequestClient client,
+        long customerId,
+        long? productId,
+        long? unitId,
+        CancellationToken ct)
+    {
+        var missing = new List<string>();
+        if (settings.SalesOfficeId is not > 0) missing.Add("مرکز فروش");
+        if (settings.SalesAreaId is not > 0) missing.Add("حوزه فروش");
+        if (settings.SalesTypeId is not > 0) missing.Add("نحوه فروش");
+        if (settings.SalesInventoryId is not > 0) missing.Add("انبار");
+        if (settings.SalesPlantId is not > 0) missing.Add("مرکز نگهداری");
+        if (settings.SalesCurrencyId is not > 0) missing.Add("ارز");
+        if (productId is not > 0) missing.Add("محصول متناظر نوع کیک");
+        if (unitId is not > 0) missing.Add("واحد کیلوگرم");
+        if (order.RequestedWeightKg <= 0 || order.PricePerKg < 0 || order.FinalAmount < 0)
+            missing.Add("مقادیر معتبر وزن/قیمت سفارش");
+        if (missing.Count > 0)
+            throw new InvalidOperationException("نگاشت یا داده‌های لازم تکمیل نیست: " + string.Join("، ", missing));
+
+        var localDate = new DateTimeOffset(order.CreatedAtUtc).ToOffset(TimeSpan.FromHours(3.5));
+        var milliseconds = localDate.ToUnixTimeMilliseconds();
+        var request = new RahkaranSaleRequest
+        {
+            CustomerId = customerId.ToString(CultureInfo.InvariantCulture),
+            CurrencyId = settings.SalesCurrencyId!.Value.ToString(CultureInfo.InvariantCulture),
+            Date = $"/Date({milliseconds}+0330)/",
+            InventoryId = settings.SalesInventoryId!.Value.ToString(CultureInfo.InvariantCulture),
+            PlantId = settings.SalesPlantId!.Value.ToString(CultureInfo.InvariantCulture),
+            SalesOfficeId = settings.SalesOfficeId!.Value.ToString(CultureInfo.InvariantCulture),
+            SalesAreaId = settings.SalesAreaId!.Value.ToString(CultureInfo.InvariantCulture),
+            SalesTypeId = settings.SalesTypeId!.Value.ToString(CultureInfo.InvariantCulture),
+            PaymentAgreementId = settings.SalesPaymentAgreementId?.ToString(CultureInfo.InvariantCulture),
+            Price = order.FinalAmount,
+            NetPrice = order.FinalAmount,
+            Description = $"سفارش CakeOrders: {order.OrderNumber}",
+            Items =
+            [
+                new RahkaranSaleRequestItem
+                {
+                    ProductId = productId!.Value.ToString(CultureInfo.InvariantCulture),
+                    UnitId = unitId!.Value.ToString(CultureInfo.InvariantCulture),
+                    Quantity = order.RequestedWeightKg.ToString(CultureInfo.InvariantCulture),
+                    RequestedQuantity = order.RequestedWeightKg.ToString(CultureInfo.InvariantCulture),
+                    SalesAreaId = settings.SalesAreaId!.Value.ToString(CultureInfo.InvariantCulture),
+                    Fee = order.PricePerKg,
+                    Price = order.FinalAmount,
+                    NetPrice = order.FinalAmount,
+                    Description = $"کیک {order.CakeType} - {order.OrderNumber}"
+                }
+            ]
+        };
+
+        var result = await client.PlacePendingAsync(request, ct);
+        if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SalesRequestId))
+            throw new InvalidOperationException(result.Error ?? "پاسخ راهکاران مبهم است؛ ارسال مجدد خودکار ممنوع است.");
+
+        entry.Status = RahkaranSalesRequestSyncStatus.Succeeded;
+        entry.RemoteSalesRequestId = result.SalesRequestId;
+        entry.CompletedAtUtc = DateTime.UtcNow;
+        entry.ProcessingStartedAtUtc = null;
+        entry.LastError = null;
+        order.RahkaranSalesRequestId = result.SalesRequestId;
+        await db.SaveChangesAsync(ct);
     }
 
     private static string NormalizeMobile(string? value)

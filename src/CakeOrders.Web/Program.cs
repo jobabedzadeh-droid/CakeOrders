@@ -63,6 +63,22 @@ builder.Services.AddHttpClient<IRahkaranCustomerClient, RahkaranCustomerClient>(
     })
     .AddHttpMessageHandler<RahkaranAuthenticationHandler>();
 
+builder.Services.AddHttpClient<IRahkaranRetailSalesOrderClient, RahkaranRetailSalesOrderClient>((serviceProvider, client) =>
+{
+    var rahkaran = serviceProvider.GetRequiredService<IOptions<RahkaranOptions>>().Value;
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(rahkaran.TimeoutSeconds, 5, 120));
+    if (Uri.TryCreate(rahkaran.ServiceBaseUrl, UriKind.Absolute, out var baseAddress))
+        client.BaseAddress = baseAddress.AbsoluteUri.EndsWith('/')
+            ? baseAddress
+            : new Uri(baseAddress.AbsoluteUri + "/");
+})
+    .ConfigurePrimaryHttpMessageHandler(serviceProvider => new HttpClientHandler
+    {
+        CookieContainer = serviceProvider.GetRequiredService<System.Net.CookieContainer>(),
+        UseCookies = true
+    })
+    .AddHttpMessageHandler<RahkaranAuthenticationHandler>();
+
 builder.Services.AddHttpClient<IRahkaranSalesRequestClient, RahkaranSalesRequestClient>((serviceProvider, client) =>
 {
     var rahkaran = serviceProvider.GetRequiredService<IOptions<RahkaranOptions>>().Value;
