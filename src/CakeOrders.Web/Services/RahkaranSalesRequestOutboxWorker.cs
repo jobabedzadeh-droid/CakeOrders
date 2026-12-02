@@ -346,7 +346,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             if (!string.IsNullOrWhiteSpace(pos.Rrn))
                 attrs.Add(new RahkaranRetailReceiptAttr { Key = "transactionNumber", Value = pos.Rrn.Trim() });
             if (!string.IsNullOrWhiteSpace(pos.PosTerminal?.TerminalCode))
-                attrs.Add(new RahkaranRetailReceiptAttr { Key = "terminalNumber", Value = pos.PosTerminal.TerminalNumber.Trim() });
+                attrs.Add(new RahkaranRetailReceiptAttr { Key = "terminalNumber", Value = pos.PosTerminal.TerminalCode.Trim() });
 
             receipts.Add(new RahkaranRetailReceipt
             {
