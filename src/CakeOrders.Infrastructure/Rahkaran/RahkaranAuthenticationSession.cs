@@ -85,8 +85,8 @@ public sealed class RahkaranAuthenticationSession : IDisposable
             {
                 rsa.ImportParameters(new RSAParameters
                 {
-                    Modulus = Convert.FromHexString(session.Rsa.M),
-                    Exponent = Convert.FromHexString(session.Rsa.E)
+                    Modulus = FromHexSafe(session.Rsa.M),
+                    Exponent = FromHexSafe(session.Rsa.E)
                 });
 
                 var plainText = session.Id + "**" + _options.Password;
@@ -105,12 +105,12 @@ public sealed class RahkaranAuthenticationSession : IDisposable
             // Step 3: login. HttpClientHandler stores Set-Cookie headers automatically.
             using var loginResponse = await _authenticationClient.PostAsJsonAsync(
                 new Uri(baseUri, LoginPath), loginPayload, cancellationToken);
-            if (!loginResponse.IsSuccessStatusCode)
+            var loginHeaderErr = ExtractHeaderErrorSummary(loginResponse.Headers);
+            if (!loginResponse.IsSuccessStatusCode || !string.IsNullOrWhiteSpace(loginHeaderErr))
             {
-                var headerErr = ExtractHeaderErrorSummary(loginResponse.Headers);
                 var bodyText = await loginResponse.Content.ReadAsStringAsync(cancellationToken);
                 throw new HttpRequestException(
-                    $"Rahkaran login returned {(int)loginResponse.StatusCode}: {headerErr ?? bodyText}");
+                    $"Rahkaran login returned {(int)loginResponse.StatusCode}: {loginHeaderErr ?? bodyText}");
             }
 
             // Step 4: verify the authenticated cookie against a protected endpoint.
@@ -278,11 +278,21 @@ public sealed class RahkaranAuthenticationSession : IDisposable
         public string? E { get; init; }
     }
 
+    private static byte[] FromHexSafe(string hex)
+    {
+        var clean = hex.Trim();
+        if (clean.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            clean = clean[2..];
+        if (clean.Length % 2 == 1)
+            clean = "0" + clean;
+        return Convert.FromHexString(clean);
+    }
+
     private sealed class RahkaranLoginRequest
     {
-        public string SessionId { get; init; } = string.Empty;
-        public string Username { get; init; } = string.Empty;
-        public string Password { get; init; } = string.Empty;
+        [JsonPropertyName("sessionId")] public string SessionId { get; init; } = string.Empty;
+        [JsonPropertyName("username")] public string Username { get; init; } = string.Empty;
+        [JsonPropertyName("password")] public string Password { get; init; } = string.Empty;
     }
 
     private sealed class RahkaranCashierLoginRequest

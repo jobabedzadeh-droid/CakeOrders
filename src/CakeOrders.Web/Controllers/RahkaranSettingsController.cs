@@ -14,7 +14,8 @@ namespace CakeOrders.Web.Controllers;
 public sealed class RahkaranSettingsController(
     CakeOrdersDbContext db,
     IRahkaranMasterDataClient rahkaran,
-    IOptions<RahkaranOptions> options) : Controller
+    IOptions<RahkaranOptions> options,
+    ILogger<RahkaranSettingsController> logger) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
@@ -62,9 +63,11 @@ public sealed class RahkaranSettingsController(
             var cashes = await rahkaran.GetCashesAsync(cancellationToken);
             TempData["Success"] = $"ارتباط با راهکاران برقرار است. تعداد صندوق‌های دریافتی: {cashes.Count}";
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            TempData["Error"] = "ارتباط با راهکاران برقرار نشد. نشانی سرویس، دسترسی شبکه و مجوز وب‌سرویس را بررسی کنید.";
+            logger.LogWarning(ex, "Rahkaran TestConnection failed.");
+            var detail = ex.Message.Length <= 400 ? ex.Message : ex.Message[..400];
+            TempData["Error"] = $"ارتباط با راهکاران برقرار نشد: {detail}";
         }
 
         return RedirectToAction(nameof(Index));
@@ -179,10 +182,12 @@ public sealed class RahkaranSettingsController(
             ViewData["RahkaranMessages"] ??= new List<string>();
             ((List<string>)ViewData["RahkaranMessages"]!).Add($"{title}: {items.Count} مورد دریافت شد.");
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            logger.LogWarning(ex, "Rahkaran master data load failed for {Title}.", title);
+            var detail = ex.Message.Length <= 200 ? ex.Message : ex.Message[..200];
             ViewData["RahkaranMessages"] ??= new List<string>();
-            ((List<string>)ViewData["RahkaranMessages"]!).Add($"{title}: دریافت اطلاعات ناموفق بود.");
+            ((List<string>)ViewData["RahkaranMessages"]!).Add($"{title}: ناموفق ({detail})");
         }
     }
 
