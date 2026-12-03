@@ -162,7 +162,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
                         Mobile = mobile,
                         Tel = mobile,
                         CurrencyId = settings.SalesCurrencyId is > 0 ? settings.SalesCurrencyId.Value : 1,
-                        SalesOfficeId = settings.SalesOfficeId is > 0 ? settings.SalesOfficeId.Value : null,
+                        SalesOfficeId = settings.SalesOfficeId is > 0 ? settings.SalesOfficeId : null,
                         PartyType = 0,
                         Type = 1
                     }, ct);
