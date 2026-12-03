@@ -14,6 +14,7 @@ public sealed class RahkaranOptions
 
     // Retail API (SalesOrderService.svc/saveSalesOrder) defaults verified live on padidehcnf.rahkaran.ir
     public bool UseRetailSalesOrderApi { get; set; } = true;
+    public bool RetailAutoCreateCustomer { get; set; } = true;
     public long RetailDocumentPatternId { get; set; } = 4;
     public int RetailDocumentType { get; set; } = 2;
     public long RetailSettlementPolicyId { get; set; } = 2;

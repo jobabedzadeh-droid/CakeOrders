@@ -129,16 +129,54 @@ public sealed class RahkaranSalesRequestOutboxWorker(
                     throw new InvalidOperationException("شماره موبایل مشتری برای تطبیق با راهکاران معتبر نیست.");
 
                 var customers = await masterData.GetCustomersAsync(ct);
-                var matches = customers.Where(x => NormalizeMobile(x.Mobile) == mobile).ToList();
+                var matches = customers.Where(x => NormalizeMobile(x.Mobile) == mobile).Select(x => x.Id).Distinct().ToList();
+
+                if (matches.Count == 0 && _options.UseRetailSalesOrderApi)
+                {
+                    var retailMatches = await retailClient.FindCustomersAsync(mobile, ct);
+                    matches = retailMatches
+                        .Where(x => NormalizeMobile(x.Mobile) == mobile || NormalizeMobile(x.Tel) == mobile)
+                        .Select(x => x.Id)
+                        .Where(id => id > 0)
+                        .Distinct()
+                        .ToList();
+                }
+
                 if (matches.Count == 1)
                 {
-                    order.RahkaranCustomerId = matches[0].Id.ToString(CultureInfo.InvariantCulture);
+                    order.RahkaranCustomerId = matches[0].ToString(CultureInfo.InvariantCulture);
                     await db.SaveChangesAsync(ct);
                 }
                 else if (matches.Count > 1)
-                    throw new InvalidOperationException("چند مشتری با این شماره موبایل در راهکاران یافت شد؛ انتخاب مشتری باید دستی انجام شود.");
+                {
+                    throw new InvalidOperationException("چند مشتری با این شماره موبایل در راهکاران یافت شد؛ شناسه مشتری باید دستی متصل شود.");
+                }
+                else if (_options.UseRetailSalesOrderApi && _options.RetailAutoCreateCustomer)
+                {
+                    var (firstName, lastName) = SplitCustomerName(order.CustomerName);
+                    var created = await retailClient.SaveCustomerAsync(new RahkaranRetailCustomerRequest
+                    {
+                        Id = 0,
+                        FirstName = firstName,
+                        LastName = lastName,
+                        Mobile = mobile,
+                        Tel = mobile,
+                        CurrencyId = settings.SalesCurrencyId is > 0 ? settings.SalesCurrencyId.Value : 1,
+                        SalesOfficeId = settings.SalesOfficeId is > 0 ? settings.SalesOfficeId.Value : null,
+                        PartyType = 0,
+                        Type = 1
+                    }, ct);
+
+                    if (!created.Succeeded || created.CustomerId is not > 0)
+                        throw new InvalidOperationException(created.Error ?? "ایجاد خودکار مشتری در راهکاران ناموفق بود.");
+
+                    order.RahkaranCustomerId = created.CustomerId.Value.ToString(CultureInfo.InvariantCulture);
+                    await db.SaveChangesAsync(ct);
+                }
                 else
+                {
                     throw new InvalidOperationException("مشتری در راهکاران یافت نشد. ایجاد خودکار به‌دلیل نداشتن آدرس و شناسه منطقه جغرافیایی معتبر در سفارش انجام نشد؛ ابتدا مشتری را در راهکاران ایجاد و شناسه آن را به سفارش متصل کنید.");
+                }
             }
 
             if (!long.TryParse(order.RahkaranCustomerId, out var customerId) || customerId <= 0)
@@ -464,6 +502,18 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         entry.LastError = null;
         order.RahkaranSalesRequestId = result.SalesRequestId;
         await db.SaveChangesAsync(ct);
+    }
+
+    private static (string FirstName, string LastName) SplitCustomerName(string? fullName)
+    {
+        if (string.IsNullOrWhiteSpace(fullName))
+            throw new InvalidOperationException("نام مشتری برای ثبت خودکار در راهکاران خالی است.");
+
+        var parts = fullName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1)
+            return (parts[0], parts[0]);
+
+        return (parts[0], string.Join(' ', parts.Skip(1)));
     }
 
     private static string NormalizeMobile(string? value)

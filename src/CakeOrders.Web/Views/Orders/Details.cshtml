@@ -58,6 +58,22 @@
         @if (rahkaranOutbox.Status == RahkaranSalesRequestSyncStatus.NeedsReview)
         {
             <p class="text-muted">برای جلوگیری از ایجاد درخواست فروش تکراری، ارسال خودکار مجدد انجام نمی‌شود. ابتدا وضعیت سند در راهکاران بررسی شود.</p>
+            @if (User.IsInRole("Admin"))
+            {
+                <form asp-action="RetryRahkaranSync" method="post" class="mt-3">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@Model.Id" />
+                    <div class="form-group">
+                        <label for="rahkaranCustomerId">شناسه مشتری راهکاران (اختیاری — مثال: 71)</label>
+                        <input id="rahkaranCustomerId" name="rahkaranCustomerId" type="number" min="1"
+                               value="@Model.RahkaranCustomerId" class="form-control" dir="ltr" />
+                    </div>
+                    <button type="submit" class="btn btn-primary"
+                            onclick="return confirm('آیا مطمئن هستید این سفارش قبلاً در راهکاران ثبت نشده و می‌خواهید دوباره ارسال شود؟');">
+                        ارسال مجدد به راهکاران
+                    </button>
+                </form>
+            }
         }
     </section>
 }

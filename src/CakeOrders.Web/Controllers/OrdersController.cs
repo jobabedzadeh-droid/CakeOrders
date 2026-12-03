@@ -871,6 +871,63 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         return RedirectToAction(nameof(Details), new { id = order.Id });
     }
 
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> RetryRahkaranSync(
+        long id,
+        string? rahkaranCustomerId,
+        CancellationToken cancellationToken)
+    {
+        var order = await db.Orders.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (order is null)
+            return NotFound();
+
+        if (!string.IsNullOrWhiteSpace(rahkaranCustomerId))
+        {
+            var trimmedCustomerId = rahkaranCustomerId.Trim();
+            if (!long.TryParse(trimmedCustomerId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedCustomerId) ||
+                parsedCustomerId <= 0)
+            {
+                TempData["Error"] = "شناسه مشتری راهکاران باید یک عدد صحیح مثبت باشد.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
+            order.RahkaranCustomerId = parsedCustomerId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (order.Status != OrderStatus.Confirmed)
+        {
+            TempData["Error"] = "ارسال مجدد به راهکاران فقط برای سفارش تأییدشده مجاز است.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var outbox = await db.RahkaranSalesRequestOutbox
+            .FirstOrDefaultAsync(x => x.OrderId == id, cancellationToken);
+        if (outbox is null)
+        {
+            await RahkaranSalesRequestOutboxEnqueuer.EnqueueIfMissingAsync(
+                db, id, DateTime.UtcNow, cancellationToken);
+        }
+        else if (outbox.Status == RahkaranSalesRequestSyncStatus.Succeeded)
+        {
+            TempData["Error"] = "این سفارش قبلاً با موفقیت در راهکاران ثبت شده است.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+        else
+        {
+            outbox.Status = RahkaranSalesRequestSyncStatus.Pending;
+            outbox.NextAttemptAtUtc = DateTime.UtcNow;
+            outbox.ProcessingStartedAtUtc = null;
+            outbox.LastError = null;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        TempData["Success"] = "سفارش دوباره در صف ارسال به راهکاران قرار گرفت و ظرف چند ثانیه پردازش می‌شود.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
     private async Task<long?> GetCurrentWorkshopIdAsync(CancellationToken cancellationToken)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
