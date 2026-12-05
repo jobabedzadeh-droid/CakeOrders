@@ -10,6 +10,7 @@ public sealed class RahkaranOptions
     public string MachineName { get; set; } = "IT-ADMIN";
     public int TimeoutSeconds { get; set; } = 30;
     public bool Enabled { get; set; }
+    public bool MasterDataEnabled { get; set; }
     public bool SalesRequestDispatchEnabled { get; set; }
 
     // Retail API (SalesOrderService.svc/saveSalesOrder) defaults verified live on padidehcnf.rahkaran.ir

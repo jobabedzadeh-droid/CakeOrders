@@ -3,7 +3,7 @@
 namespace CakeOrders.Domain.Entities;
 
 public enum OrderChannel { [Display(Name = "حضوری")] InPerson = 1, [Display(Name = "آنلاین")] Online = 2 }
-public enum OrderStatus { [Display(Name = "در انتظار بررسی")] PendingReview = 1, [Display(Name = "تأیید شده")] Confirmed = 2, [Display(Name = "رد شده")] Rejected = 3, [Display(Name = "در حال تولید")] InProduction = 4, [Display(Name = "آماده تحویل")] ReadyForDelivery = 5, [Display(Name = "تحویل شده")] Delivered = 6, [Display(Name = "لغو شده")] Cancelled = 7 }
+public enum OrderStatus { [Display(Name = "در انتظار بررسی")] PendingReview = 1, [Display(Name = "تأیید شده")] Confirmed = 2, [Display(Name = "رد شده")] Rejected = 3, [Display(Name = "در حال تولید")] InProduction = 4, [Display(Name = "آماده تحویل")] ReadyForDelivery = 5, [Display(Name = "تحویل شده")] Delivered = 6, [Display(Name = "لغو شده")] Cancelled = 7, [Display(Name = "ارسال‌شده به کارگاه")] SentToWorkshop = 8 }
 public enum CakeType { [Display(Name = "خامه‌ای")] Cream = 1, [Display(Name = "نیمه فوندانت")] SemiFondant = 2, [Display(Name = "تمام فوندانت")] FullFondant = 3 }
 public enum OrderKind { [Display(Name = "کیک تولد")] BirthdayCake = 1, [Display(Name = "شیرینی")] Sweets = 2 }
 
@@ -21,6 +21,9 @@ public sealed class Order
     public long? ProductionBranchId { get; set; }
     public Branch? ProductionBranch { get; set; }
     public DateTime DeliveryAt { get; set; }
+    public long? CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    // Customer name and phone are retained as order-time snapshots for historical records.
     public string? CustomerName { get; set; }
     public string? CustomerPhone { get; set; }
     public string OrderType { get; set; } = string.Empty;
@@ -52,6 +55,8 @@ public sealed class Order
     // مجموع تمام پرداخت‌های موفق سفارش، شامل بیعانه و تسویه.
     public decimal PaidAmount { get; set; }
     public string? ReferrerCode { get; set; }
+    public long? ReferrerId { get; set; }
+    public Referrer? Referrer { get; set; }
     public string? RejectionReason { get; set; }
     public string? RahkaranCustomerId { get; set; }
     public string? RahkaranSalesRequestId { get; set; }

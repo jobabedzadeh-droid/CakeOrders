@@ -160,6 +160,51 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.ToTable("CashRegisters");
                 });
 
+            modelBuilder.Entity("CakeOrders.Domain.Entities.Customer", b =>
+                {
+                    b.Property<long>("Id").ValueGeneratedOnAdd().HasColumnType("bigint");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+                    b.Property<string>("CompanyName").HasMaxLength(300).HasColumnType("nvarchar(300)");
+                    b.Property<string>("AddressesJson").HasColumnType("nvarchar(max)");
+                    b.Property<string>("Fax").HasMaxLength(50).HasColumnType("nvarchar(50)");
+                    b.Property<string>("PostalCode").HasMaxLength(30).HasColumnType("nvarchar(30)");
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("datetime2");
+                    b.Property<string>("Details").HasColumnType("nvarchar(max)");
+                    b.Property<string>("EconomicCode").HasMaxLength(50).HasColumnType("nvarchar(50)");
+                    b.Property<string>("Email").HasMaxLength(254).HasColumnType("nvarchar(254)");
+                    b.Property<string>("FirstName").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<bool>("IsActive").HasColumnType("bit");
+                    b.Property<string>("LastName").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<DateTime?>("LastRahkaranSyncAtUtc").HasColumnType("datetime2");
+                    b.Property<string>("NationalId").HasMaxLength(50).HasColumnType("nvarchar(50)");
+                    b.Property<string>("NormalizedPhone").IsRequired().HasMaxLength(11).HasColumnType("nvarchar(11)");
+                    b.Property<string>("Phone").IsRequired().HasMaxLength(30).HasColumnType("nvarchar(30)");
+                    b.Property<string>("RahkaranCustomerId").HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<string>("RahkaranCustomerNumber").HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<string>("RahkaranDLCode").HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<DateTime?>("RahkaranCreatedAt").HasColumnType("datetime2");
+                    b.Property<string>("RahkaranPartyName").HasMaxLength(300).HasColumnType("nvarchar(300)");
+                    b.Property<long?>("RahkaranPartyId").HasColumnType("bigint");
+                    b.Property<int?>("RahkaranPartyType").HasColumnType("int");
+                    b.Property<int?>("RahkaranStatus").HasColumnType("int");
+                    b.Property<int?>("RahkaranStateCode").HasColumnType("int");
+                    b.Property<string>("RahkaranStateTitle").HasMaxLength(150).HasColumnType("nvarchar(150)");
+                    b.Property<string>("RahkaranTypeTitle").HasMaxLength(150).HasColumnType("nvarchar(150)");
+                    b.Property<int?>("RahkaranTypeCode").HasColumnType("int");
+                    b.Property<string>("RahkaranSecondCode").HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<string>("RahkaranRawDataJson").HasColumnType("nvarchar(max)");
+                    b.Property<DateTime?>("RahkaranLastModifiedAt").HasColumnType("datetime2");
+                    b.Property<string>("RegistrationCode").HasMaxLength(50).HasColumnType("nvarchar(50)");
+                    b.Property<string>("Telephone").HasMaxLength(50).HasColumnType("nvarchar(50)");
+                    b.Property<DateTime?>("UpdatedAtUtc").HasColumnType("datetime2");
+                    b.Property<string>("WebsiteUrl").HasMaxLength(500).HasColumnType("nvarchar(500)");
+                    b.HasKey("Id");
+                    b.HasIndex("NormalizedPhone").IsUnique();
+                    b.HasIndex("RahkaranCustomerId").HasFilter("[RahkaranCustomerId] IS NOT NULL");
+                    b.HasIndex("RahkaranDLCode");
+                    b.ToTable("Customers");
+                });
+
             modelBuilder.Entity("CakeOrders.Domain.Entities.Order", b =>
                 {
                     b.Property<long>("Id")
@@ -187,6 +232,9 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Property<string>("CreatedByUserId")
                         .HasMaxLength(450)
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<long?>("CustomerId")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("CustomerName")
                         .HasMaxLength(200)
@@ -286,6 +334,9 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Property<string>("ReferrerCode")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<long?>("ReferrerId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("RejectionReason")
                         .HasColumnType("nvarchar(max)");
 
@@ -317,10 +368,14 @@ namespace CakeOrders.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CustomerId");
+
                     b.HasIndex("OrderNumber")
                         .IsUnique();
 
                     b.HasIndex("ProductionBranchId");
+
+                    b.HasIndex("ReferrerId");
 
                     b.ToTable("Orders");
                 });
@@ -920,6 +975,21 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Property<long?>("PosCashFlowFactorId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("SettlementCashAccountingOperationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SettlementCashFlowFactorId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SettlementPosBankAccountId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SettlementPosAccountingOperationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SettlementPosCashFlowFactorId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -960,6 +1030,84 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Referrers");
+                });
+
+            modelBuilder.Entity("CakeOrders.Domain.Entities.Order", b =>
+                {
+                    b.HasOne("CakeOrders.Domain.Entities.Referrer", "Referrer")
+                        .WithMany("Orders")
+                        .HasForeignKey("ReferrerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Referrer");
+                });
+
+            modelBuilder.Entity("CakeOrders.Domain.Entities.RahkaranReceiptOutbox", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<long?>("OrderCashPaymentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("OrderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("PaymentTransactionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("ProcessingStartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RemoteReceiptId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("RemoteReceiptNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderCashPaymentId")
+                        .IsUnique()
+                        .HasFilter("[OrderCashPaymentId] IS NOT NULL");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("PaymentTransactionId")
+                        .IsUnique()
+                        .HasFilter("[PaymentTransactionId] IS NOT NULL");
+
+                    b.HasIndex("Status", "CreatedAtUtc");
+
+                    b.ToTable("RahkaranReceiptOutbox", t => t.HasCheckConstraint("CK_RahkaranReceiptOutbox_SourcePayment", "([Amount] > 0) AND (([Source] = 1 AND [OrderCashPaymentId] IS NOT NULL AND [PaymentTransactionId] IS NULL) OR ([Source] = 2 AND [PaymentTransactionId] IS NOT NULL AND [OrderCashPaymentId] IS NULL))"));
                 });
 
             modelBuilder.Entity("CakeOrders.Domain.Entities.RahkaranSalesRequestOutbox", b =>
@@ -1337,10 +1485,17 @@ namespace CakeOrders.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("CakeOrders.Domain.Entities.Order", b =>
                 {
+                    b.HasOne("CakeOrders.Domain.Entities.Customer", "Customer")
+                        .WithMany("Orders")
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("CakeOrders.Domain.Entities.Branch", "ProductionBranch")
                         .WithMany("ProductionOrders")
                         .HasForeignKey("ProductionBranchId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Customer");
 
                     b.Navigation("ProductionBranch");
                 });
@@ -1526,6 +1681,27 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Navigation("ProductionTask");
                 });
 
+            modelBuilder.Entity("CakeOrders.Domain.Entities.RahkaranReceiptOutbox", b =>
+                {
+                    b.HasOne("CakeOrders.Domain.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CakeOrders.Domain.Entities.OrderCashPayment", null)
+                        .WithMany()
+                        .HasForeignKey("OrderCashPaymentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CakeOrders.Domain.Entities.PaymentTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Order");
+                });
+
             modelBuilder.Entity("CakeOrders.Domain.Entities.RahkaranSalesRequestOutbox", b =>
                 {
                     b.HasOne("CakeOrders.Domain.Entities.Order", "Order")
@@ -1655,6 +1831,11 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Navigation("History");
 
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("CakeOrders.Domain.Entities.Referrer", b =>
+                {
+                    b.Navigation("Orders");
                 });
 
             modelBuilder.Entity("CakeOrders.Domain.Entities.Workshop", b =>

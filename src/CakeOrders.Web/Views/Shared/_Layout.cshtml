@@ -14,6 +14,7 @@
         <a class="nav-link" asp-controller="Home" asp-action="Index">▦ <span>داشبورد</span></a>
         <a class="nav-link" asp-controller="Orders" asp-action="Index">▤ <span>همه سفارش‌ها</span></a>
         <a class="nav-link" asp-controller="Orders" asp-action="Create">＋ <span>ثبت سفارش جدید</span></a>
+        <a class="nav-link" asp-controller="Customers" asp-action="Index"><icon name="user-round" /> <span>مشتریان</span></a>
         <a class="nav-link" asp-controller="Notifications" asp-action="Index">♢ <span>اعلان‌های من</span></a>
         @if (User.IsInRole("Admin"))
         {
@@ -71,6 +72,13 @@
                asp-action="Index">
                 <icon name="plug-zap" />
                 <span>تنظیمات راهکاران</span>
+            </a>
+
+            <a class="nav-link"
+               asp-controller="RahkaranReceipts"
+               asp-action="Index">
+                <icon name="receipt-text" />
+                <span>رسیدهای راهکاران</span>
             </a>
         }
         

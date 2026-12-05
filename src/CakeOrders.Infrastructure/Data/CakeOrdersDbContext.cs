@@ -7,6 +7,7 @@ namespace CakeOrders.Infrastructure.Data;
 
 public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> options) : IdentityDbContext<ApplicationUser>(options)
 {
+    public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<OrderStatusHistory> OrderStatusHistory => Set<OrderStatusHistory>();
@@ -28,6 +29,7 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
     public DbSet<ProductionTaskHistory> ProductionTaskHistory => Set<ProductionTaskHistory>();
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
     public DbSet<RahkaranSalesRequestOutbox> RahkaranSalesRequestOutbox => Set<RahkaranSalesRequestOutbox>();
+    public DbSet<RahkaranReceiptOutbox> RahkaranReceiptOutbox => Set<RahkaranReceiptOutbox>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -52,6 +54,11 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
                 .OnDelete(DeleteBehavior.Restrict);
             entity.Property(x => x.CustomerName).HasMaxLength(200);
             entity.Property(x => x.CustomerPhone).HasMaxLength(30);
+            entity.HasIndex(x => x.CustomerId);
+            entity.HasOne(x => x.Customer)
+                .WithMany(x => x.Orders)
+                .HasForeignKey(x => x.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
             entity.Property(x => x.OrderType).HasMaxLength(100).IsRequired();
             entity.Property(x => x.RequestedWeightKg).HasPrecision(8, 2);
             entity.Property(x => x.PricePerKg).HasPrecision(18, 2);
@@ -72,6 +79,37 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
             entity.Property(x => x.Discount).HasPrecision(18, 2);
             entity.HasMany(x => x.StatusHistory).WithOne(x => x.Order).HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<Customer>(entity =>
+        {
+            entity.ToTable("Customers");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.FirstName).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.LastName).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Phone).HasMaxLength(30).IsRequired();
+            entity.Property(x => x.NormalizedPhone).HasMaxLength(11).IsRequired();
+            entity.Property(x => x.RahkaranCustomerId).HasMaxLength(100);
+            entity.Property(x => x.RahkaranCustomerNumber).HasMaxLength(100);
+            entity.Property(x => x.RahkaranSecondCode).HasMaxLength(100);
+            entity.Property(x => x.RahkaranDLCode).HasMaxLength(100);
+            entity.Property(x => x.RahkaranPartyName).HasMaxLength(300);
+            entity.Property(x => x.CompanyName).HasMaxLength(300);
+            entity.Property(x => x.Email).HasMaxLength(254);
+            entity.Property(x => x.Telephone).HasMaxLength(50);
+            entity.Property(x => x.Fax).HasMaxLength(50);
+            entity.Property(x => x.PostalCode).HasMaxLength(30);
+            entity.Property(x => x.AddressesJson).HasColumnType("nvarchar(max)");
+            entity.Property(x => x.NationalId).HasMaxLength(50);
+            entity.Property(x => x.EconomicCode).HasMaxLength(50);
+            entity.Property(x => x.RegistrationCode).HasMaxLength(50);
+            entity.Property(x => x.WebsiteUrl).HasMaxLength(500);
+            entity.Property(x => x.RahkaranStateTitle).HasMaxLength(150);
+            entity.Property(x => x.RahkaranTypeTitle).HasMaxLength(150);
+            entity.Property(x => x.RahkaranRawDataJson).HasColumnType("nvarchar(max)");
+            entity.HasIndex(x => x.RahkaranCustomerId)
+                .HasFilter("[RahkaranCustomerId] IS NOT NULL");
+            entity.HasIndex(x => x.RahkaranDLCode);
+            entity.HasIndex(x => x.NormalizedPhone).IsUnique();
+        });
         modelBuilder.Entity<Referrer>(entity =>
         {
             entity.HasKey(x => x.Id);
@@ -79,6 +117,10 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
             entity.Property(x => x.FirstName).HasMaxLength(100).IsRequired();
             entity.Property(x => x.LastName).HasMaxLength(100).IsRequired();
             entity.HasIndex(x => x.Code).IsUnique();
+            entity.HasMany(x => x.Orders)
+                .WithOne(x => x.Referrer)
+                .HasForeignKey(x => x.ReferrerId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<OrderStatusHistory>(entity =>
         {
@@ -402,6 +444,34 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
             entity.HasOne(x => x.Order)
                 .WithMany()
                 .HasForeignKey(x => x.OrderId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<RahkaranReceiptOutbox>(entity =>
+        {
+            entity.ToTable("RahkaranReceiptOutbox", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_RahkaranReceiptOutbox_SourcePayment",
+                    "([Amount] > 0) AND (([Source] = 1 AND [OrderCashPaymentId] IS NOT NULL AND [PaymentTransactionId] IS NULL) OR ([Source] = 2 AND [PaymentTransactionId] IS NOT NULL AND [OrderCashPaymentId] IS NULL))");
+            });
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Source).HasConversion<int>();
+            entity.Property(x => x.Status).HasConversion<int>();
+            entity.Property(x => x.Amount).HasPrecision(18, 2);
+            entity.Property(x => x.RemoteReceiptId).HasMaxLength(100);
+            entity.Property(x => x.RemoteReceiptNumber).HasMaxLength(100);
+            entity.Property(x => x.LastError).HasMaxLength(2000);
+            entity.HasIndex(x => x.OrderCashPaymentId).IsUnique()
+                .HasFilter("[OrderCashPaymentId] IS NOT NULL");
+            entity.HasIndex(x => x.PaymentTransactionId).IsUnique()
+                .HasFilter("[PaymentTransactionId] IS NOT NULL");
+            entity.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+            entity.HasOne(x => x.Order).WithMany().HasForeignKey(x => x.OrderId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<OrderCashPayment>().WithMany().HasForeignKey(x => x.OrderCashPaymentId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<PaymentTransaction>().WithMany().HasForeignKey(x => x.PaymentTransactionId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

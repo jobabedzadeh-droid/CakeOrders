@@ -1,0 +1,220 @@
+@model CakeOrders.Web.ViewModels.Customers.CustomerIndexViewModel
+@using CakeOrders.Web.Helpers
+
+@{
+    ViewData["Title"] = "مدیریت مشتریان";
+    var isAdmin = User.IsInRole("Admin");
+}
+
+<div class="page-heading">
+    <div>
+        <span class="eyebrow">CUSTOMERS &amp; RAHKARAN SYNC</span>
+        <h1>مدیریت مشتریان</h1>
+        <p>مشاهده فهرست مشتریان، جست‌وجو، ویرایش مشخصات و همگام‌سازی مستقیم با راهکاران</p>
+    </div>
+
+    <div class="hero-actions">
+        @if (isAdmin)
+        {
+            <a class="btn btn-light" asp-action="Add">＋ افزودن مشتری جدید</a>
+            <form asp-action="SyncFromRahkaran" method="post" style="display:inline">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="returnTo" value="Customers" />
+                <button class="btn btn-primary" type="submit">دریافت و همگام‌سازی همه مشتریان از راهکاران</button>
+            </form>
+        }
+    </div>
+</div>
+
+@if (TempData["Success"] is string successMessage)
+{
+    <div class="alert-success">@successMessage</div>
+}
+@if (TempData["Error"] is string errorMessage)
+{
+    <div class="alert-danger">@errorMessage</div>
+}
+
+<div class="cards" style="margin-bottom: 20px;">
+    <div class="metric">
+        <small>کل مشتریان</small>
+        <b>@Model.AllCustomersCount.ToString("N0")</b>
+    </div>
+    <div class="metric">
+        <small>متصل به راهکاران</small>
+        <b>@Model.LinkedCount.ToString("N0")</b>
+    </div>
+    <div class="metric">
+        <small>دارای کد تفصیلی</small>
+        <b>@Model.WithDlCodeCount.ToString("N0")</b>
+    </div>
+    <div class="metric">
+        <small>متصل نشده</small>
+        <b>@Model.UnlinkedCount.ToString("N0")</b>
+    </div>
+</div>
+
+<section class="form-panel order-filter-panel">
+    <form method="get" asp-action="Index">
+        <div class="form-grid">
+            <div class="form-field">
+                <label for="customerSearch">جست‌وجو</label>
+                <input type="text"
+                       id="customerSearch"
+                       name="search"
+                       value="@Model.Search"
+                       placeholder="نام، نام خانوادگی، موبایل، شناسه راهکاران یا کد تفصیلی" />
+            </div>
+
+            <div class="form-field">
+                <label for="customerSyncStatus">وضعیت اتصال و فعالیت</label>
+                <select id="customerSyncStatus" name="syncStatus">
+                    <option value="all" selected="@(Model.SyncStatus == "all")">همه مشتریان</option>
+                    <option value="linked" selected="@(Model.SyncStatus == "linked")">متصل به راهکاران</option>
+                    <option value="unlinked" selected="@(Model.SyncStatus == "unlinked")">متصل نشده به راهکاران</option>
+                    <option value="missing_dl" selected="@(Model.SyncStatus == "missing_dl")">متصل ولی بدون کد تفصیلی</option>
+                    <option value="inactive" selected="@(Model.SyncStatus == "inactive")">غیرفعال</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">جست‌وجو و فیلتر</button>
+            <a class="btn btn-light" asp-action="Index">پاک کردن فیلترها</a>
+            @if (isAdmin)
+            {
+                <a class="btn btn-light" asp-controller="RahkaranSettings" asp-action="Index">تنظیمات راهکاران</a>
+            }
+        </div>
+    </form>
+</section>
+
+<section class="table-panel">
+    @if (Model.Items.Count == 0)
+    {
+        <div class="empty-state">
+            <span>☻</span>
+            <h2>مشتری متناسبی یافت نشد</h2>
+            <p>
+                @(Model.AllCustomersCount == 0
+                    ? "هنوز مشتری‌ای در سیستم ثبت یا از راهکاران فراخوانی نشده است."
+                    : "با فیلترها و عبارت جست‌وجوی فعلی نتیجه‌ای پیدا نشد.")
+            </p>
+            @if (isAdmin)
+            {
+                <form asp-action="SyncFromRahkaran" method="post" style="display:inline">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="returnTo" value="Customers" />
+                    <button class="btn btn-primary" type="submit">فراخوانی مشتریان از راهکاران</button>
+                </form>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th>نام و نام خانوادگی</th>
+                        <th>شماره موبایل</th>
+                        <th>شناسه راهکاران</th>
+                        <th>شماره / کد تفصیلی</th>
+                        <th>سفارش‌ها</th>
+                        <th>آخرین همگام‌سازی</th>
+                        <th>وضعیت</th>
+                        @if (isAdmin)
+                        {
+                            <th>عملیات</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr>
+                            <td>
+                                <b>@(string.IsNullOrWhiteSpace(item.FullName) ? "—" : item.FullName)</b>
+                                @if (!string.IsNullOrWhiteSpace(item.CompanyName))
+                                {
+                                    <div><small>@item.CompanyName</small></div>
+                                }
+                            </td>
+                            <td dir="ltr">@(string.IsNullOrWhiteSpace(item.Phone) ? "—" : item.Phone)</td>
+                            <td dir="ltr">@(string.IsNullOrWhiteSpace(item.RahkaranCustomerId) ? "—" : item.RahkaranCustomerId)</td>
+                            <td>
+                                <div><small>شماره:</small> @(string.IsNullOrWhiteSpace(item.RahkaranCustomerNumber) ? "—" : item.RahkaranCustomerNumber)</div>
+                                <div><small>تفصیلی:</small> @(string.IsNullOrWhiteSpace(item.RahkaranDLCode) ? "—" : item.RahkaranDLCode)</div>
+                            </td>
+                            <td>@item.OrdersCount</td>
+                            <td>
+                                @(item.LastRahkaranSyncAtUtc.HasValue
+                                    ? PersianDateTime.Format(item.LastRahkaranSyncAtUtc.Value)
+                                    : "همگام‌سازی نشده")
+                            </td>
+                            <td>
+                                <span class="status">
+                                    @(item.IsActive
+                                        ? (!string.IsNullOrWhiteSpace(item.RahkaranCustomerId) ? "فعال · متصل" : "فعال · بدون اتصال")
+                                        : "غیرفعال")
+                                </span>
+                            </td>
+                            @if (isAdmin)
+                            {
+                                <td>
+                                    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                                        <a class="btn btn-light" asp-action="Edit" asp-route-id="@item.Id">ویرایش</a>
+
+                                        <form asp-action="RefreshCustomer"
+                                              asp-route-id="@item.Id"
+                                              method="post"
+                                              style="display:inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="returnTo" value="Index" />
+                                            <button type="submit" class="btn btn-light">
+                                                @(string.IsNullOrWhiteSpace(item.RahkaranCustomerId) ? "اتصال/ایجاد در راهکاران" : "به‌روزرسانی از راهکاران")
+                                            </button>
+                                        </form>
+
+                                        <form asp-action="ToggleActive"
+                                              asp-route-id="@item.Id"
+                                              method="post"
+                                              style="display:inline">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit" class="btn btn-light">
+                                                @(item.IsActive ? "غیرفعال‌سازی" : "فعال‌سازی")
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (Model.TotalPages > 1)
+        {
+            <div class="pagination">
+                @if (Model.Page > 1)
+                {
+                    <a asp-action="Index"
+                       asp-route-search="@Model.Search"
+                       asp-route-syncStatus="@Model.SyncStatus"
+                       asp-route-page="@(Model.Page - 1)">قبلی</a>
+                }
+
+                <span>صفحه @Model.Page از @Model.TotalPages (@Model.TotalCount مورد)</span>
+
+                @if (Model.Page < Model.TotalPages)
+                {
+                    <a asp-action="Index"
+                       asp-route-search="@Model.Search"
+                       asp-route-syncStatus="@Model.SyncStatus"
+                       asp-route-page="@(Model.Page + 1)">بعدی</a>
+                }
+            </div>
+        }
+    }
+</section>

@@ -33,6 +33,11 @@ public sealed class RahkaranSettingsController(
             PosBankAccountId = settings?.PosBankAccountId,
             PosAccountingOperationId = settings?.PosAccountingOperationId,
             PosCashFlowFactorId = settings?.PosCashFlowFactorId,
+            SettlementCashAccountingOperationId = settings?.SettlementCashAccountingOperationId,
+            SettlementCashFlowFactorId = settings?.SettlementCashFlowFactorId,
+            SettlementPosBankAccountId = settings?.SettlementPosBankAccountId,
+            SettlementPosAccountingOperationId = settings?.SettlementPosAccountingOperationId,
+            SettlementPosCashFlowFactorId = settings?.SettlementPosCashFlowFactorId,
             SalesOfficeId = settings?.SalesOfficeId,
             SalesAreaId = settings?.SalesAreaId,
             SalesTypeId = settings?.SalesTypeId,
@@ -47,11 +52,141 @@ public sealed class RahkaranSettingsController(
             FullFondantCakeProductId = settings?.FullFondantCakeProductId,
             FullFondantCakeUnitId = settings?.FullFondantCakeUnitId,
             ServiceBaseUrl = options.Value.ServiceBaseUrl,
-            IntegrationEnabled = options.Value.Enabled
+            IntegrationEnabled = options.Value.Enabled,
+            CachedEmployeeCount = await db.Referrers.CountAsync(cancellationToken)
         };
 
         await LoadMasterDataAsync(model, cancellationToken);
         return View(model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SyncEmployees(CancellationToken cancellationToken)
+    {
+        var phase = "دریافت فهرست کارکنان";
+
+        try
+        {
+            logger.LogInformation("Rahkaran employee synchronization started.");
+
+            var receivedEmployees = await rahkaran.GetEmployeesAsync(cancellationToken);
+            var employeesWithCode = receivedEmployees
+                .Where(x => !string.IsNullOrWhiteSpace(x.Code))
+                .ToList();
+
+            var employees = employeesWithCode
+                .GroupBy(x => x.Code!.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .ToList();
+
+            logger.LogInformation(
+                "Rahkaran employee response processed. Received={ReceivedCount}, WithPersonnelCode={WithCodeCount}, UniquePersonnelCodes={UniqueCodeCount}.",
+                receivedEmployees.Count,
+                employeesWithCode.Count,
+                employees.Count);
+
+            if (employees.Count == 0)
+            {
+                logger.LogWarning(
+                    "Rahkaran employee synchronization stopped because no employee with a valid personnel code was returned. Received={ReceivedCount}.",
+                    receivedEmployees.Count);
+
+                TempData["Error"] = "فهرست کارکنان از راهکاران خالی بود یا کد پرسنلی معتبری در پاسخ وجود نداشت؛ اطلاعات داخلی تغییری نکرد.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            phase = "خواندن کارکنان موجود از پایگاه داده";
+            var existingReferrers = await db.Referrers.ToListAsync(cancellationToken);
+
+            var duplicateExistingCodes = existingReferrers
+                .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
+                .Count(group => group.Count() > 1);
+
+            if (duplicateExistingCodes > 0)
+            {
+                logger.LogWarning(
+                    "Duplicate personnel codes already exist in the local Referrers table. DuplicateGroups={DuplicateGroupCount}. The first record per code will be used for matching; existing records will not be deleted.",
+                    duplicateExistingCodes);
+            }
+
+            var referrersByCode = existingReferrers
+                .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(),
+                    StringComparer.OrdinalIgnoreCase);
+
+            logger.LogInformation(
+                "Local referrers loaded for synchronization. ExistingRecords={ExistingCount}, DistinctCodes={DistinctCodeCount}.",
+                existingReferrers.Count,
+                referrersByCode.Count);
+
+            phase = "به‌روزرسانی اطلاعات کارکنان";
+            var addedCount = 0;
+            var updatedCount = 0;
+
+            foreach (var employee in employees)
+            {
+                var code = employee.Code!.Trim();
+                var firstName = employee.FirstName?.Trim() ?? string.Empty;
+                var lastName = employee.LastName?.Trim() ?? string.Empty;
+
+                if (string.IsNullOrWhiteSpace(firstName) &&
+                    string.IsNullOrWhiteSpace(lastName) &&
+                    !string.IsNullOrWhiteSpace(employee.Name))
+                {
+                    firstName = employee.Name.Trim();
+                }
+
+                if (!referrersByCode.TryGetValue(code, out var referrer))
+                {
+                    referrer = new Referrer
+                    {
+                        Code = code,
+                        FirstName = firstName,
+                        LastName = lastName,
+                        IsActive = true
+                    };
+
+                    db.Referrers.Add(referrer);
+                    referrersByCode.Add(code, referrer);
+                    addedCount++;
+                }
+                else
+                {
+                    referrer.FirstName = firstName;
+                    referrer.LastName = lastName;
+                    referrer.IsActive = true;
+                    updatedCount++;
+                }
+            }
+
+            phase = "ذخیره تغییرات در پایگاه داده";
+            logger.LogInformation(
+                "Saving Rahkaran employee synchronization changes. Added={AddedCount}, Updated={UpdatedCount}.",
+                addedCount,
+                updatedCount);
+
+            await db.SaveChangesAsync(cancellationToken);
+
+            logger.LogInformation(
+                "Rahkaran employee synchronization completed successfully. Added={AddedCount}, Updated={UpdatedCount}, PreviousRecordsPreserved=true.",
+                addedCount,
+                updatedCount);
+
+            TempData["Success"] =
+                $"فهرست کارکنان با موفقیت همگام‌سازی شد؛ {addedCount} کارمند جدید و {updatedCount} کارمند به‌روزرسانی شدند. کارکنان قبلی که در پاسخ جدید نبودند حذف نشدند.";
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(
+                ex,
+                "Rahkaran employee synchronization failed during phase '{Phase}'.",
+                phase);
+
+            TempData["Error"] = "دریافت یا ذخیره فهرست کارکنان از راهکاران ناموفق بود. جزئیات خطا در لاگ برنامه ثبت شده است؛ اطلاعات قبلی حفظ شده‌اند.";
+        }
+
+        return RedirectToAction(nameof(Index));
     }
 
     [HttpPost]
@@ -65,7 +200,10 @@ public sealed class RahkaranSettingsController(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Rahkaran TestConnection failed.");
+            logger.LogError(
+                ex,
+                "Rahkaran connection test failed while requesting cash master data.");
+
             var detail = ex.Message.Length <= 400 ? ex.Message : ex.Message[..400];
             TempData["Error"] = $"ارتباط با راهکاران برقرار نشد: {detail}";
         }
@@ -101,6 +239,11 @@ public sealed class RahkaranSettingsController(
         settings.PosBankAccountId = model.PosBankAccountId;
         settings.PosAccountingOperationId = model.PosAccountingOperationId;
         settings.PosCashFlowFactorId = model.PosCashFlowFactorId;
+        settings.SettlementCashAccountingOperationId = model.SettlementCashAccountingOperationId;
+        settings.SettlementCashFlowFactorId = model.SettlementCashFlowFactorId;
+        settings.SettlementPosBankAccountId = model.SettlementPosBankAccountId;
+        settings.SettlementPosAccountingOperationId = model.SettlementPosAccountingOperationId;
+        settings.SettlementPosCashFlowFactorId = model.SettlementPosCashFlowFactorId;
         settings.SalesOfficeId = model.SalesOfficeId;
         settings.SalesAreaId = model.SalesAreaId;
         settings.SalesTypeId = model.SalesTypeId;
@@ -200,6 +343,11 @@ public sealed class RahkaranSettingsController(
         if (model.PosBankAccountId <= 0) model.PosBankAccountId = null;
         if (model.PosAccountingOperationId <= 0) model.PosAccountingOperationId = null;
         if (model.PosCashFlowFactorId <= 0) model.PosCashFlowFactorId = null;
+        if (model.SettlementCashAccountingOperationId <= 0) model.SettlementCashAccountingOperationId = null;
+        if (model.SettlementCashFlowFactorId <= 0) model.SettlementCashFlowFactorId = null;
+        if (model.SettlementPosBankAccountId <= 0) model.SettlementPosBankAccountId = null;
+        if (model.SettlementPosAccountingOperationId <= 0) model.SettlementPosAccountingOperationId = null;
+        if (model.SettlementPosCashFlowFactorId <= 0) model.SettlementPosCashFlowFactorId = null;
         if (model.SalesOfficeId <= 0) model.SalesOfficeId = null;
         if (model.SalesAreaId <= 0) model.SalesAreaId = null;
         if (model.SalesTypeId <= 0) model.SalesTypeId = null;

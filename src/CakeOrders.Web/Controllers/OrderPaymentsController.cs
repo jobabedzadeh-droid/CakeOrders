@@ -67,40 +67,42 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db, IOrderProduc
         if (string.IsNullOrWhiteSpace(userId)) return Forbid();
         var now = DateTime.UtcNow;
 
-        db.OrderCashPayments.Add(new OrderCashPayment
+        var cashPayment = new OrderCashPayment
         {
             OrderId = orderId, Amount = amount, Purpose = purpose,
             ReceivedByUserId = userId, ReceivedAtUtc = now,
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
             ReceiptReference = string.IsNullOrWhiteSpace(receiptReference) ? null : receiptReference.Trim(),
             IdempotencyKey = idempotencyKey
-        });
+        };
+        db.OrderCashPayments.Add(cashPayment);
+        await db.SaveChangesAsync(cancellationToken); // Generate payment ID before linking its receipt outbox row.
         order.PaidAmount += amount;
-        if (purpose == PaymentPurpose.Deposit) order.DepositAmount += amount;
+        if (purpose == PaymentPurpose.Deposit)
+            order.DepositAmount += amount;
 
-        if (purpose == PaymentPurpose.Deposit && order.Status == OrderStatus.PendingReview &&
-            order.RequestedDepositAmount > 0 && order.DepositAmount >= order.RequestedDepositAmount)
+        productionRouting.MarkDeliveredIfSettled(order, userId, now);
+
+        // Every confirmed cash receipt (deposit or settlement) is sent to Rahkaran.
+        db.RahkaranReceiptOutbox.Add(new RahkaranReceiptOutbox
         {
-            if (order.Kind == OrderKind.BirthdayCake &&
-                !await productionRouting.EnsureBirthdayCakeTaskAsync(order, userId, now, cancellationToken))
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                TempData["Error"] = "کارگاه فعال کیک‌سازی پیدا نشد؛ دریافت وجه ثبت نشد تا سفارش بدون وظیفه تولید تأیید نشود.";
-                return RedirectToAction("Details", "Orders", new { id = orderId });
-            }
+            OrderId = order.Id,
+            OrderCashPaymentId = cashPayment.Id,
+            Source = RahkaranReceiptSource.Cash,
+            Purpose = purpose,
+            Amount = amount,
+            Status = RahkaranReceiptSyncStatus.Pending,
+            CreatedAtUtc = now
+        });
 
-            var previous = order.Status;
-            order.Status = OrderStatus.Confirmed;
-            order.UpdatedByUserId = userId;
-
-            await RahkaranSalesRequestOutboxEnqueuer.EnqueueIfMissingAsync(
-                db, order.Id, now, cancellationToken);
-            order.StatusHistory.Add(new OrderStatusHistory
-            {
-                PreviousStatus = previous, NewStatus = OrderStatus.Confirmed,
-                ChangedAtUtc = now, ChangedByUserId = null,
-                Note = "تأیید خودکار سیستمی: بیعانه درخواستی به‌طور کامل به‌صورت نقدی دریافت و توسط اپراتور ثبت شد."
-            });
+        if (order.Status == OrderStatus.PendingReview &&
+            ((order.RequestedDepositAmount > 0 && order.DepositAmount >= order.RequestedDepositAmount) ||
+             (order.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(order.ReferrerCode))))
+        {
+            var routed = await productionRouting.TryRouteBirthdayCakeAsync(
+                order, userId, now, cancellationToken);
+            if (!routed)
+                TempData["Warning"] = "دریافت وجه ثبت شد، اما ارجاع خودکار به‌دلیل آماده نبودن اطلاعات کارگاه انجام نشد.";
         }
 
         await db.SaveChangesAsync(cancellationToken);

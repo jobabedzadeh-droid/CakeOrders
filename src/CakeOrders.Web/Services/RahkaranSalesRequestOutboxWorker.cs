@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Text;
+using System.Globalization;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
 using CakeOrders.Infrastructure.Rahkaran;
@@ -70,16 +70,69 @@ public sealed class RahkaranSalesRequestOutboxWorker(
                 item.LastError = "پردازش بیش از حد مجاز در وضعیت در حال اجرا ماند؛ وضعیت سمت راهکاران باید پیش از ارسال مجدد بررسی شود.";
             }
 
-            // Gate dispatch until either no deposit is requested or the requested deposit is collected.
-            var candidate = await db.RahkaranSalesRequestOutbox
-                .FromSqlRaw(@"SELECT TOP (1) o.*
-                              FROM [RahkaranSalesRequestOutbox] o WITH (UPDLOCK, READPAST, ROWLOCK)
-                              INNER JOIN [Orders] ord ON ord.[Id] = o.[OrderId]
-                              WHERE o.[Status] = 1
-                                AND (o.[NextAttemptAtUtc] IS NULL OR o.[NextAttemptAtUtc] <= SYSUTCDATETIME())
-                                AND (ord.[RequestedDepositAmount] <= 0 OR ord.[DepositAmount] >= ord.[RequestedDepositAmount])
-                              ORDER BY o.[CreatedAtUtc], o.[Id]")
-                .FirstOrDefaultAsync(ct);
+            // A manually confirmed order may still have an outstanding deposit.
+            // Dispatch only when no deposit was requested or the requested deposit is fully received.
+            // In Retail API mode (saveSalesOrder), deposit receipts are embedded inside the Retail request,
+            // so dispatch does not wait for separate FIN RahkaranReceiptOutbox rows.
+            RahkaranSalesRequestOutbox? candidate;
+            if (_options.UseRetailSalesOrderApi)
+            {
+                candidate = await db.RahkaranSalesRequestOutbox
+                    .FromSqlRaw(@"SELECT TOP (1) o.*
+                                  FROM [RahkaranSalesRequestOutbox] o WITH (UPDLOCK, READPAST, ROWLOCK)
+                                  INNER JOIN [Orders] ord ON ord.[Id] = o.[OrderId]
+                                  WHERE o.[Status] = 1
+                                    AND (o.[NextAttemptAtUtc] IS NULL OR o.[NextAttemptAtUtc] <= SYSUTCDATETIME())
+                                    AND (ord.[RequestedDepositAmount] <= 0 OR ord.[DepositAmount] >= ord.[RequestedDepositAmount])
+                                  ORDER BY o.[CreatedAtUtc], o.[Id]")
+                    .FirstOrDefaultAsync(ct);
+            }
+            else
+            {
+                candidate = await db.RahkaranSalesRequestOutbox
+                    .FromSqlRaw(@"SELECT TOP (1) o.*
+                                  FROM [RahkaranSalesRequestOutbox] o WITH (UPDLOCK, READPAST, ROWLOCK)
+                                  INNER JOIN [Orders] ord ON ord.[Id] = o.[OrderId]
+                                  WHERE o.[Status] = 1
+                                    AND (o.[NextAttemptAtUtc] IS NULL OR o.[NextAttemptAtUtc] <= SYSUTCDATETIME())
+                                    AND (
+                                        ord.[RequestedDepositAmount] <= 0
+                                        OR (
+                                            ord.[DepositAmount] >= ord.[RequestedDepositAmount]
+                                            AND EXISTS (
+                                                SELECT 1
+                                                FROM [RahkaranReceiptOutbox] r
+                                                LEFT JOIN [OrderCashPayments] cp
+                                                    ON cp.[Id] = r.[OrderCashPaymentId]
+                                                LEFT JOIN [PaymentTransactions] pt
+                                                    ON pt.[Id] = r.[PaymentTransactionId]
+                                                WHERE r.[OrderId] = ord.[Id]
+                                                  AND (
+                                                      (r.[OrderCashPaymentId] IS NOT NULL AND cp.[Purpose] = 1)
+                                                      OR
+                                                      (r.[PaymentTransactionId] IS NOT NULL AND pt.[Purpose] = 1)
+                                                  )
+                                            )
+                                            AND NOT EXISTS (
+                                                SELECT 1
+                                                FROM [RahkaranReceiptOutbox] r
+                                                LEFT JOIN [OrderCashPayments] cp
+                                                    ON cp.[Id] = r.[OrderCashPaymentId]
+                                                LEFT JOIN [PaymentTransactions] pt
+                                                    ON pt.[Id] = r.[PaymentTransactionId]
+                                                WHERE r.[OrderId] = ord.[Id]
+                                                  AND (
+                                                      (r.[OrderCashPaymentId] IS NOT NULL AND cp.[Purpose] = 1)
+                                                      OR
+                                                      (r.[PaymentTransactionId] IS NOT NULL AND pt.[Purpose] = 1)
+                                                  )
+                                                  AND r.[Status] <> 3
+                                            )
+                                        )
+                                    )
+                                  ORDER BY o.[CreatedAtUtc], o.[Id]")
+                    .FirstOrDefaultAsync(ct);
+            }
 
             if (candidate is not null)
             {
@@ -109,6 +162,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
 
         var entry = await db.RahkaranSalesRequestOutbox
             .Include(x => x.Order)
+                .ThenInclude(x => x.Customer)
             .SingleOrDefaultAsync(x => x.Id == outboxId, ct);
 
         if (entry is null || entry.Status != RahkaranSalesRequestSyncStatus.Processing) return;
@@ -122,16 +176,36 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             var settings = await db.RahkaranIntegrationSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct)
                 ?? throw new InvalidOperationException("تنظیمات اتصال راهکاران هنوز در سیستم ثبت نشده است.");
 
-            if (string.IsNullOrWhiteSpace(order.RahkaranCustomerId))
+            var localCustomer = order.Customer;
+            if (localCustomer is null && !_options.UseRetailSalesOrderApi)
+                throw new InvalidOperationException("پرونده مشتری داخلی به سفارش متصل نیست؛ ارسال درخواست فروش متوقف شد.");
+
+            if (localCustomer is not null && !string.IsNullOrWhiteSpace(localCustomer.RahkaranCustomerId))
             {
-                var mobile = NormalizeMobile(order.CustomerPhone);
-                if (mobile.Length < 10)
-                    throw new InvalidOperationException("شماره موبایل مشتری برای تطبیق با راهکاران معتبر نیست.");
+                if (!string.IsNullOrWhiteSpace(order.RahkaranCustomerId) &&
+                    !string.Equals(order.RahkaranCustomerId, localCustomer.RahkaranCustomerId, StringComparison.Ordinal))
+                    throw new InvalidOperationException("شناسه مشتری راهکاران در سفارش با پرونده مشتری داخلی مغایرت دارد.");
+
+                order.RahkaranCustomerId = localCustomer.RahkaranCustomerId;
+            }
+            else if (string.IsNullOrWhiteSpace(order.RahkaranCustomerId))
+            {
+                if (!_options.UseRetailSalesOrderApi)
+                    throw new InvalidOperationException("این مشتری هنوز با مشتری راهکاران تطبیق داده نشده است. ابتدا همگام‌سازی مشتریان را انجام دهید و هویت مشتری را تأیید کنید؛ تطبیق خودکار صرفاً بر اساس شماره موبایل برای ارسال مالی مجاز نیست.");
+
+                var mobile = NormalizeMobile(localCustomer?.Phone ?? order.CustomerPhone);
+                if (mobile.Length != 11 || !mobile.StartsWith("09", StringComparison.Ordinal))
+                    throw new InvalidOperationException("شماره موبایل مشتری معتبر نیست؛ تطبیق با راهکاران متوقف شد.");
 
                 var customers = await masterData.GetCustomersAsync(ct);
-                var matches = customers.Where(x => NormalizeMobile(x.Mobile) == mobile).Select(x => x.Id).Distinct().ToList();
+                var matches = customers
+                    .Where(x => NormalizeMobile(x.Mobile) == mobile)
+                    .Select(x => x.Id)
+                    .Where(id => id > 0)
+                    .Distinct()
+                    .ToList();
 
-                if (matches.Count == 0 && _options.UseRetailSalesOrderApi)
+                if (matches.Count == 0)
                 {
                     var retailMatches = await retailClient.FindCustomersAsync(mobile, ct);
                     matches = retailMatches
@@ -144,21 +218,33 @@ public sealed class RahkaranSalesRequestOutboxWorker(
 
                 if (matches.Count == 1)
                 {
-                    order.RahkaranCustomerId = matches[0].ToString(CultureInfo.InvariantCulture);
+                    var resolvedId = matches[0].ToString(CultureInfo.InvariantCulture);
+                    order.RahkaranCustomerId = resolvedId;
+                    if (localCustomer is not null)
+                    {
+                        localCustomer.RahkaranCustomerId = resolvedId;
+                        localCustomer.UpdatedAtUtc = DateTime.UtcNow;
+                    }
                     await db.SaveChangesAsync(ct);
                 }
                 else if (matches.Count > 1)
                 {
                     throw new InvalidOperationException("چند مشتری با این شماره موبایل در راهکاران یافت شد؛ شناسه مشتری باید دستی متصل شود.");
                 }
-                else if (_options.UseRetailSalesOrderApi && _options.RetailAutoCreateCustomer)
+                else if (_options.RetailAutoCreateCustomer)
                 {
-                    var (firstName, lastName) = SplitCustomerName(order.CustomerName);
+                    var firstName = localCustomer?.FirstName?.Trim();
+                    var lastName = localCustomer?.LastName?.Trim();
+                    if (string.IsNullOrWhiteSpace(firstName) || string.IsNullOrWhiteSpace(lastName))
+                    {
+                        (firstName, lastName) = SplitCustomerName(order.CustomerName);
+                    }
+
                     var created = await retailClient.SaveCustomerAsync(new RahkaranRetailCustomerRequest
                     {
                         Id = 0,
-                        FirstName = firstName,
-                        LastName = lastName,
+                        FirstName = firstName ?? string.Empty,
+                        LastName = lastName ?? string.Empty,
                         Mobile = mobile,
                         Tel = mobile,
                         CurrencyId = settings.SalesCurrencyId is > 0 ? settings.SalesCurrencyId.Value : 1,
@@ -170,12 +256,18 @@ public sealed class RahkaranSalesRequestOutboxWorker(
                     if (!created.Succeeded || created.CustomerId is not > 0)
                         throw new InvalidOperationException(created.Error ?? "ایجاد خودکار مشتری در راهکاران ناموفق بود.");
 
-                    order.RahkaranCustomerId = created.CustomerId.Value.ToString(CultureInfo.InvariantCulture);
+                    var resolvedId = created.CustomerId.Value.ToString(CultureInfo.InvariantCulture);
+                    order.RahkaranCustomerId = resolvedId;
+                    if (localCustomer is not null)
+                    {
+                        localCustomer.RahkaranCustomerId = resolvedId;
+                        localCustomer.UpdatedAtUtc = DateTime.UtcNow;
+                    }
                     await db.SaveChangesAsync(ct);
                 }
                 else
                 {
-                    throw new InvalidOperationException("مشتری در راهکاران یافت نشد. ایجاد خودکار به‌دلیل نداشتن آدرس و شناسه منطقه جغرافیایی معتبر در سفارش انجام نشد؛ ابتدا مشتری را در راهکاران ایجاد و شناسه آن را به سفارش متصل کنید.");
+                    throw new InvalidOperationException("مشتری در راهکاران یافت نشد؛ ابتدا مشتری را در راهکاران ایجاد یا همگام‌سازی کنید.");
                 }
             }
 
@@ -536,4 +628,5 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         if (result.Length == 10 && result[0] == '9') result = "0" + result;
         return result;
     }
+
 }

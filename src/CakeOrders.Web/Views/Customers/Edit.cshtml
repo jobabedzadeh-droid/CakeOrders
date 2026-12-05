@@ -1,0 +1,134 @@
+@model CakeOrders.Web.ViewModels.Customers.CustomerEditViewModel
+@using CakeOrders.Web.Helpers
+
+@{
+    var isEdit = Model.Id > 0;
+    ViewData["Title"] = isEdit ? "ویرایش مشتری" : "افزودن مشتری جدید";
+}
+
+<div class="page-heading">
+    <div>
+        <span class="eyebrow">CUSTOMER PROFILE</span>
+        <h1>@ViewData["Title"]</h1>
+        <p>@(isEdit ? "ویرایش اطلاعات محلی و اتصال مشتری با راهکاران" : "ثبت مشتری جدید و اتصال خودکار به راهکاران")</p>
+    </div>
+
+    <div class="hero-actions">
+        @if (isEdit)
+        {
+            <form asp-action="RefreshCustomer" asp-route-id="@(isEdit ? Model.Id : null)" method="post" style="display:inline">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="returnTo" value="Edit" />
+                <button type="submit" class="btn btn-primary">
+                    @(string.IsNullOrWhiteSpace(Model.RahkaranCustomerId) ? "اتصال / ایجاد در راهکاران" : "استعلام و به‌روزرسانی از راهکاران")
+                </button>
+            </form>
+        }
+        <a class="btn btn-light" asp-action="Index">بازگشت به فهرست مشتریان</a>
+    </div>
+</div>
+
+@if (TempData["Success"] is string successMessage)
+{
+    <div class="alert-success">@successMessage</div>
+}
+@if (TempData["Error"] is string errorMessage)
+{
+    <div class="alert-danger">@errorMessage</div>
+}
+
+<section class="form-panel">
+    <form asp-action="@(isEdit ? "Edit" : "Add")"
+          asp-route-id="@Model.Id"
+          method="post">
+        @Html.AntiForgeryToken()
+
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+        <input asp-for="Id" type="hidden" />
+
+        <div class="form-grid">
+            <div class="form-field">
+                <label asp-for="FirstName"></label>
+                <input asp-for="FirstName" autocomplete="off" />
+                <span asp-validation-for="FirstName" class="field-validation-error"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="LastName"></label>
+                <input asp-for="LastName" autocomplete="off" />
+                <span asp-validation-for="LastName" class="field-validation-error"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="Phone"></label>
+                <input asp-for="Phone" dir="ltr" placeholder="09123456789" autocomplete="off" />
+                <span asp-validation-for="Phone" class="field-validation-error"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="RahkaranCustomerId"></label>
+                <input asp-for="RahkaranCustomerId" dir="ltr" placeholder="مثال: 125" autocomplete="off" />
+                <span asp-validation-for="RahkaranCustomerId" class="field-validation-error"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="RahkaranDLCode"></label>
+                <input asp-for="RahkaranDLCode" dir="ltr" autocomplete="off" />
+                <span asp-validation-for="RahkaranDLCode" class="field-validation-error"></span>
+            </div>
+
+            <div class="form-field check-row">
+                <label>
+                    <input asp-for="IsActive" />
+                    مشتری فعال باشد
+                </label>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">ذخیره اطلاعات</button>
+            <a class="btn btn-light" asp-action="Index">انصراف</a>
+        </div>
+    </form>
+</section>
+
+@if (isEdit)
+{
+    <section class="form-panel" style="margin-top: 20px;">
+        <h2>اطلاعات تکمیلی ثبت‌شده از راهکاران</h2>
+        <div class="detail-grid">
+            <div>
+                <small>شماره مشتری راهکاران</small>
+                <b dir="ltr">@(Model.RahkaranCustomerNumber ?? "—")</b>
+            </div>
+            <div>
+                <small>شناسه شخص (PartyID)</small>
+                <b dir="ltr">@(Model.RahkaranPartyId?.ToString() ?? "—")</b>
+            </div>
+            <div>
+                <small>نام شرکت</small>
+                <b>@(Model.CompanyName ?? "—")</b>
+            </div>
+            <div>
+                <small>تلفن ثابت</small>
+                <b dir="ltr">@(Model.Telephone ?? "—")</b>
+            </div>
+            <div>
+                <small>کد / شناسه ملی</small>
+                <b dir="ltr">@(Model.NationalId ?? "—")</b>
+            </div>
+            <div>
+                <small>تعداد سفارش‌ها</small>
+                <b>@Model.OrdersCount</b>
+            </div>
+            <div>
+                <small>آخرین همگام‌سازی</small>
+                <b>@(Model.LastRahkaranSyncAtUtc.HasValue ? PersianDateTime.Format(Model.LastRahkaranSyncAtUtc.Value) : "همگام‌سازی نشده")</b>
+            </div>
+        </div>
+    </section>
+}
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

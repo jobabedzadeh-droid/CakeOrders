@@ -10,6 +10,11 @@ public class OrderCreateViewModel
     [Range(1, long.MaxValue, ErrorMessage = "شعبه تولیدکننده را انتخاب کنید.")]
     public long ProductionBranchId { get; set; }
 
+    // Selected internal customer; required when creating a new order.
+    public long? CustomerId { get; set; }
+    public string? CustomerFirstName { get; set; }
+    public string? CustomerLastName { get; set; }
+
     public IEnumerable<SelectListItem> ProductionBranches { get; set; } = Enumerable.Empty<SelectListItem>();
 
     [Display(Name = "نام مشتری")]
@@ -17,7 +22,6 @@ public class OrderCreateViewModel
     public string? CustomerName { get; set; }
 
     [Display(Name = "شماره تماس")]
-    [Phone(ErrorMessage = "شماره تماس معتبر نیست.")]
     [StringLength(30)]
     public string? CustomerPhone { get; set; }
 
@@ -66,9 +70,13 @@ public class OrderCreateViewModel
 
     [Display(Name = "تصویر نمونه کیک")]
     public IFormFile? SampleImage { get; set; }
+    public string? SampleImageDraftToken { get; set; }
 
     [Display(Name = "تصویر موردنظر برای چاپ")]
     public IFormFile? PrintImage { get; set; }
+    public string? PrintImageDraftToken { get; set; }
+
+    public string DraftImageBaseUrl { get; set; } = string.Empty;
 
     [Display(Name = "مبلغ بیعانه درخواستی")]
     [Range(typeof(decimal), "0", "1000000000")]
