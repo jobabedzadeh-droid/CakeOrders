@@ -1,0 +1,543 @@
+@model CakeOrders.Web.ViewModels.Orders.OrderCreateViewModel
+@using CakeOrders.Domain.Entities
+@{
+    ViewData["Title"] = "ثبت سفارش جدید";
+}
+<div class="page-heading"><div><h1>ثبت سفارش جدید</h1><p>این فرم برای ثبت دستی سفارش حضوری است؛ مبلغ نهایی در سمت سرور محاسبه می‌شود.</p></div><a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a></div>
+<form asp-action="CreateBirthdayCake" method="post" enctype="multipart/form-data" class="order-form" data-draft-image-base-url="@Model.DraftImageBaseUrl">
+    <div asp-validation-summary="All" class="validation-summary" role="alert" aria-live="assertive"></div>
+    <section class="form-panel"><h2>اطلاعات پایه</h2><div class="form-grid">
+        <input asp-for="CustomerId" type="hidden" />
+        <input asp-for="CustomerName" type="hidden" />
+        <div class="field customer-search-field">
+            <label asp-for="CustomerPhone">شماره موبایل مشتری</label>
+            <input asp-for="CustomerPhone" id="CustomerPhone" placeholder="09xxxxxxxxx یا بخشی از شماره" dir="ltr" autocomplete="tel" />
+            <div id="customerPhoneResults" class="customer-search-results" role="listbox" hidden></div>
+            <span asp-validation-for="CustomerPhone"></span>
+            <small id="customerLookupMessage" class="customer-lookup-message" aria-live="polite">برای جست‌وجو می‌توانید شماره موبایل، نام یا نام خانوادگی را وارد کنید.</small>
+        </div>
+        <div class="field customer-search-field">
+            <label asp-for="CustomerFirstName">نام مشتری</label>
+            <input asp-for="CustomerFirstName" id="customerDisplayFirstName" placeholder="جست‌وجو بر اساس نام" autocomplete="given-name" />
+            <div id="customerFirstNameResults" class="customer-search-results" role="listbox" hidden></div>
+        </div>
+        <div class="field customer-search-field">
+            <label asp-for="CustomerLastName">نام خانوادگی مشتری</label>
+            <input asp-for="CustomerLastName" id="customerDisplayLastName" placeholder="جست‌وجو بر اساس نام خانوادگی" autocomplete="family-name" />
+            <div id="customerLastNameResults" class="customer-search-results" role="listbox" hidden></div>
+            <small>با تایپ حداقل دو حرف، مشتریان مطابق نمایش داده می‌شوند.</small>
+        </div>
+        <div class="field"><label asp-for="ProductionBranchId"></label><select asp-for="ProductionBranchId" asp-items="Model.ProductionBranches"><option value="0">انتخاب شعبه تولیدکننده</option></select><span asp-validation-for="ProductionBranchId"></span></div>
+        <div class="field"><label asp-for="OrderType"></label><select asp-for="OrderType" asp-items="Model.OrderTypes"><option value="">انتخاب نوع سفارش</option></select><span asp-validation-for="OrderType"></span></div>
+        <div class="field"><label asp-for="CakeType"></label><select asp-for="CakeType" asp-items="Html.GetEnumSelectList<CakeType>()"></select></div>
+        <div class="field"><label for="DeliveryAtPersian">تاریخ و ساعت تحویل (شمسی)</label><input id="DeliveryAtPersian" type="text" value="@CakeOrders.Web.Helpers.PersianDateTime.Format(Model.DeliveryAt)" autocomplete="off" placeholder="انتخاب تاریخ و ساعت شمسی" required /><input asp-for="DeliveryAt" type="hidden" value="@Model.DeliveryAt.ToString("yyyy-MM-ddTHH:mm:ss")" /><span asp-validation-for="DeliveryAt"></span></div>
+    </div></section>
+    <section class="form-panel"><h2>مشخصات کیک</h2><div class="form-grid">
+        <div class="field"><label asp-for="RequestedWeightKg"></label><input asp-for="RequestedWeightKg" type="number" min="0.1" max="100" step="0.1" /><span asp-validation-for="RequestedWeightKg"></span></div>
+        <div class="field"><label asp-for="PricePerKg"></label><input asp-for="PricePerKg" type="number" min="0" step="1000" /><span asp-validation-for="PricePerKg"></span></div>
+        <div class="field"><label asp-for="PrintType"></label><select asp-for="PrintType" asp-items="Model.PrintTypes"></select></div>
+        <div class="field"><label asp-for="BackgroundColor"></label><input asp-for="BackgroundColor" placeholder="مثلاً سفید و صورتی" /></div>
+        <div class="field"><label asp-for="MoldType"></label><select asp-for="MoldType" asp-items="Model.MoldTypes"><option value="">انتخاب قالب</option></select></div>
+        <div class="field"><label asp-for="WritingLocation"></label><select asp-for="WritingLocation" asp-items="Model.WritingLocations"><option value="">انتخاب محل نوشته</option></select></div>
+        <div class="field"><label>فیلینگ</label><div class="check-row"><label><input asp-for="HasBananaFilling" /> موز</label><label><input asp-for="HasWalnutFilling" /> گردو</label></div></div>
+        <div class="field full"><label asp-for="CakeText"></label><textarea asp-for="CakeText" rows="2" maxlength="500" placeholder="متنی که باید روی کیک نوشته شود"></textarea><span asp-validation-for="CakeText"></span></div>
+        <div class="field"><label asp-for="SampleImage"></label><input asp-for="SampleImage" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" data-preview-target="samplePreview" />
+            <input asp-for="SampleImageDraftToken" type="hidden" /><span asp-validation-for="SampleImage"></span><small>حداکثر ۵ مگابایت؛ JPG، PNG یا WebP</small><div class="image-preview" id="samplePreview"><span>پیش‌نمایش تصویر نمونه کیک</span></div></div>
+        <div class="field"><label asp-for="PrintImage"></label><input asp-for="PrintImage" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" data-preview-target="printPreview" />
+            <input asp-for="PrintImageDraftToken" type="hidden" /><span asp-validation-for="PrintImage"></span><small>تصویری که باید روی کیک چاپ شود</small><div class="image-preview" id="printPreview"><span>پیش‌نمایش تصویر چاپی</span></div></div>
+        <div class="field full"><label asp-for="DesignNotes"></label><textarea asp-for="DesignNotes" rows="3" placeholder="توضیحات تکمیلی سفارش و جزئیات طرح"></textarea><span asp-validation-for="DesignNotes"></span></div>
+    </div></section>
+    <section class="form-panel"><h2>پرداخت</h2><div class="form-grid">
+        <div class="field"><label asp-for="RequestedDepositAmount"></label><input asp-for="RequestedDepositAmount" type="number" min="0" step="1000" /><span asp-validation-for="RequestedDepositAmount"></span></div>
+        <div class="field"><label asp-for="ReferrerCode"></label><input asp-for="ReferrerCode" placeholder="کد معرف" autocomplete="off" /><span id="referrerName" class="referrer-feedback" aria-live="polite"></span></div>
+    </div><div class="calc-note">مبلغ کل سفارش از حاصل‌ضرب وزن درخواستی در قیمت هر کیلو محاسبه می‌شود. مبلغ نهایی هنگام ذخیره در سمت سرور محاسبه خواهد شد. کانال این فرم «حضوری» است.</div></section>
+    <div class="form-actions"><a class="btn btn-light" asp-action="Index">انصراف</a><button class="btn btn-primary" type="submit">ثبت سفارش حضوری</button></div>
+</form>
+
+<div id="customerModal" class="customer-modal" hidden aria-hidden="true">
+    <div class="customer-modal__backdrop" data-customer-modal-close></div>
+    <section class="customer-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="customerModalTitle">
+        <div class="customer-modal__header">
+            <div>
+                <h2 id="customerModalTitle">ثبت مشتری جدید</h2>
+                <p>اطلاعات مشتری را وارد کنید. شماره موبایل الزامی نیست؛ مشتری جدید بدون موبایل باید پیش از ثبت سفارش با راهکاران تطبیق داده شود.</p>
+            </div>
+            <button type="button" class="customer-modal__close" aria-label="بستن" data-customer-modal-close>&times;</button>
+        </div>
+        <div class="customer-modal__body">
+            <div class="field">
+                <label for="newCustomerPhone">شماره موبایل</label>
+                <input id="newCustomerPhone" type="text" dir="ltr" placeholder="اختیاری؛ در صورت نداشتن موبایل خالی بگذارید" />
+            </div>
+            <div class="field">
+                <label for="newCustomerFirstName">نام</label>
+                <input id="newCustomerFirstName" type="text" maxlength="100" autocomplete="given-name" />
+            </div>
+            <div class="field">
+                <label for="newCustomerLastName">نام خانوادگی</label>
+                <input id="newCustomerLastName" type="text" maxlength="100" autocomplete="family-name" />
+            </div>
+            <div id="customerModalError" class="customer-modal__error" role="alert" hidden></div>
+        </div>
+        <div class="customer-modal__footer">
+            <button type="button" class="btn btn-light" data-customer-modal-close>انصراف</button>
+            <button type="button" id="saveNewCustomerButton" class="btn btn-primary">ثبت و انتخاب مشتری</button>
+        </div>
+    </section>
+</div>
+<div id="customerAntiForgeryToken" hidden>@Html.AntiForgeryToken()</div>
+
+<style>
+.customer-search-field { position:relative; }
+.customer-search-results { position:absolute; z-index:30; top:100%; inset-inline:0; max-height:260px; overflow:auto; margin-top:4px; padding:5px; background:#fff; border:1px solid #d0d5dd; border-radius:10px; box-shadow:0 12px 30px rgba(16,24,40,.14); }
+.customer-search-results[hidden] { display:none !important; }
+.customer-search-result { display:flex; flex-direction:column; gap:3px; width:100%; padding:9px 11px; border:0; border-radius:7px; background:transparent; color:#172033; text-align:right; cursor:pointer; }
+.customer-search-result:hover,.customer-search-result:focus { background:#f2f4f7; outline:0; }
+.customer-search-result small { color:#667085; direction:ltr; text-align:right; }
+.customer-lookup-message { display:block; margin-top:6px; color:#667085; font-size:.82rem; }
+.customer-lookup-message.is-found { color:#15803d; }
+.customer-lookup-message.is-warning { color:#b45309; }
+.customer-lookup-message.is-missing { color:#b45309; }
+.customer-modal[hidden] { display:none !important; }
+.customer-modal { position:fixed; inset:0; z-index:11000; display:grid; place-items:center; padding:20px; }
+.customer-modal__backdrop { position:absolute; inset:0; background:rgba(15,23,42,.58); }
+.customer-modal__dialog { position:relative; width:min(100%,480px); max-height:calc(100vh - 40px); overflow:auto; background:#fff; color:#172033; border-radius:16px; box-shadow:0 24px 70px rgba(0,0,0,.25); }
+.customer-modal__header,.customer-modal__footer { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:18px 22px; }
+.customer-modal__header { border-bottom:1px solid #e5e7eb; }
+.customer-modal__header h2 { margin:0 0 5px; font-size:1.15rem; }
+.customer-modal__header p { margin:0; color:#667085; font-size:.88rem; }
+.customer-modal__close { border:0; background:transparent; color:#667085; font-size:1.7rem; cursor:pointer; }
+.customer-modal__body { display:grid; gap:14px; padding:20px 22px; }
+.customer-modal__body .field { display:grid; gap:6px; }
+.customer-modal__body input { width:100%; min-height:42px; padding:9px 11px; border:1px solid #d0d5dd; border-radius:8px; }
+.customer-modal__footer { border-top:1px solid #e5e7eb; justify-content:flex-start; }
+.customer-modal__error { color:#b42318; background:#fef3f2; padding:10px 12px; border-radius:8px; }
+body.customer-modal-open { overflow:hidden; }
+</style>
+@section Scripts {
+<script>
+(function () {
+    const deliveryInput = document.getElementById('DeliveryAt');
+    const jalaliInput = document.getElementById('DeliveryAtPersian');
+    if (window.jQuery && jQuery.fn.persianDatepicker) {
+        jQuery(jalaliInput).persianDatepicker({
+            format: 'YYYY/MM/DD HH:mm',
+            autoClose: true,
+            initialValue: true,
+            initialValueType: 'persian',
+            timePicker: { enabled: true, meridiem: { enabled: false } },
+            onSelect: function (unixDate) {
+                const d = new Date(unixDate);
+                const pad = n => String(n).padStart(2, '0');
+                deliveryInput.value = d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':00';
+            }
+        });
+    } else {
+        jalaliInput.placeholder = 'تقویم شمسی بارگذاری نشد؛ اتصال اینترنت را بررسی کنید';
+    }
+
+    const orderForm = document.querySelector('form.order-form');
+    const antiForgeryToken = document.querySelector('#customerAntiForgeryToken input[name="__RequestVerificationToken"]')?.value;
+    const pendingImageUploads = [];
+
+    function showDraftPreview(target, url) {
+        target.replaceChildren();
+        const img = document.createElement('img');
+        img.alt = 'پیش‌نمایش تصویر بارگذاری‌شده';
+        img.src = url;
+        target.appendChild(img);
+    }
+
+    async function uploadDraftImage(input) {
+        const file = input.files && input.files[0];
+        if (!file) return true;
+
+        const target = document.getElementById(input.dataset.previewTarget);
+        const tokenField = document.getElementById(input.id + 'DraftToken');
+        tokenField.value = '';
+        target.textContent = 'در حال بارگذاری تصویر برای حفظ آن در صورت بروز خطا…';
+        input.disabled = true;
+
+        try {
+            const payload = new FormData();
+            payload.append('file', file);
+            if (antiForgeryToken) payload.append('__RequestVerificationToken', antiForgeryToken);
+            const response = await fetch('@Url.Action("UploadDraftImage", "Orders")', {
+                method: 'POST',
+                body: payload,
+                headers: { 'Accept': 'application/json' }
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success)
+                throw new Error(result.message || 'بارگذاری تصویر انجام نشد.');
+
+            tokenField.value = result.token;
+            showDraftPreview(target, result.url);
+            return true;
+        } catch (error) {
+            target.textContent = error.message || 'بارگذاری تصویر ناموفق بود؛ دوباره تصویر را انتخاب کنید.';
+            return false;
+        } finally {
+            input.disabled = false;
+            if (tokenField.value) input.value = '';
+        }
+    }
+
+    document.querySelectorAll('input[type=file][data-preview-target]').forEach(input => {
+        input.addEventListener('change', () => {
+            const task = uploadDraftImage(input);
+            pendingImageUploads.push(task);
+        });
+
+        const token = document.getElementById(input.id + 'DraftToken')?.value;
+        if (token) {
+            const target = document.getElementById(input.dataset.previewTarget);
+            showDraftPreview(target, orderForm.dataset.draftImageBaseUrl + token);
+        }
+    });
+
+    const phoneInput = document.getElementById('CustomerPhone');
+    const customerIdInput = document.getElementById('CustomerId');
+    const customerNameInput = document.getElementById('CustomerName');
+    const customerFirstNameInput = document.getElementById('customerDisplayFirstName');
+    const customerLastNameInput = document.getElementById('customerDisplayLastName');
+    const customerDisplayFirstName = document.getElementById('customerDisplayFirstName');
+    const customerDisplayLastName = document.getElementById('customerDisplayLastName');
+    const lookupMessage = document.getElementById('customerLookupMessage');
+    const customerModal = document.getElementById('customerModal');
+    const modalPhone = document.getElementById('newCustomerPhone');
+    const firstNameInput = document.getElementById('newCustomerFirstName');
+    const lastNameInput = document.getElementById('newCustomerLastName');
+    const modalError = document.getElementById('customerModalError');
+    const saveCustomerButton = document.getElementById('saveNewCustomerButton');
+    const firstNameSearch = customerDisplayFirstName;
+    const lastNameSearch = customerDisplayLastName;
+    const searchBoxes = [
+        { input: phoneInput, results: document.getElementById('customerPhoneResults') },
+        { input: firstNameSearch, results: document.getElementById('customerFirstNameResults') },
+        { input: lastNameSearch, results: document.getElementById('customerLastNameResults') }
+    ];
+    let customerSearchTimer;
+    let customerSearchVersion = 0;
+
+    function hideCustomerResults(except) {
+        searchBoxes.forEach(box => {
+            if (box.results !== except) {
+                box.results.hidden = true;
+                box.results.replaceChildren();
+            }
+        });
+    }
+
+    function renderCustomerResults(container, customers, sourceInput) {
+        container.replaceChildren();
+        if (!customers.length) {
+            const empty = document.createElement('div');
+            empty.className = 'customer-search-result';
+            empty.textContent = 'مشتری‌ای با این مشخصات پیدا نشد';
+            container.appendChild(empty);
+
+            const createButton = document.createElement('button');
+            createButton.type = 'button';
+            createButton.className = 'customer-search-result';
+            createButton.textContent = 'ثبت مشتری جدید';
+            createButton.addEventListener('click', () => {
+                const currentPhone = phoneInput.value.trim();
+                openCustomerModal(currentPhone);
+                if (sourceInput === firstNameSearch) firstNameInput.value = sourceInput.value.trim();
+                if (sourceInput === lastNameSearch) lastNameInput.value = sourceInput.value.trim();
+            });
+            container.appendChild(createButton);
+        } else {
+            customers.forEach(customer => {
+                const option = document.createElement('button');
+                option.type = 'button';
+                option.className = 'customer-search-result';
+                option.setAttribute('role', 'option');
+                const name = document.createElement('span');
+                name.textContent = customer.fullName;
+                const phone = document.createElement('small');
+                phone.textContent = customer.phone || 'شماره موبایل ثبت نشده';
+                option.append(name, phone);
+                option.addEventListener('click', () => {
+                    customerSearchVersion++;
+                    clearTimeout(customerSearchTimer);
+                    selectCustomer(customer);
+                    hideCustomerResults();
+                });
+                container.appendChild(option);
+            });
+        }
+        container.hidden = false;
+    }
+
+    function bindCustomerSearch(box) {
+        box.input.addEventListener('input', () => {
+            customerSearchVersion++;
+            const version = customerSearchVersion;
+            const typedValue = box.input.value;
+            clearSelectedCustomer();
+            box.input.value = typedValue;
+            hideCustomerResults();
+            const term = typedValue.trim();
+            if (term.length < 2) return;
+
+            clearTimeout(customerSearchTimer);
+            customerSearchTimer = window.setTimeout(async () => {
+                try {
+                    const response = await fetch('@Url.Action("Search", "Customers")?term=' + encodeURIComponent(term), {
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    if (!response.ok) throw new Error('search-failed');
+                    const result = await response.json();
+                    if (version !== customerSearchVersion) return;
+                    renderCustomerResults(box.results, result.results || [], box.input);
+                } catch {
+                    if (version !== customerSearchVersion) return;
+                    box.results.replaceChildren();
+                    const error = document.createElement('div');
+                    error.className = 'customer-search-result';
+                    error.textContent = 'جست‌وجوی مشتری انجام نشد';
+                    box.results.appendChild(error);
+                    box.results.hidden = false;
+                }
+            }, 250);
+        });
+
+        box.input.addEventListener('focus', () => {
+            if (box.input.value.trim().length >= 2)
+                box.input.dispatchEvent(new Event('input'));
+        });
+    }
+
+    searchBoxes.forEach(bindCustomerSearch);
+    document.addEventListener('click', event => {
+        if (!event.target.closest('.customer-search-field'))
+            hideCustomerResults();
+    });
+
+    function clearSelectedCustomer() {
+        customerIdInput.value = '';
+        customerNameInput.value = '';
+        customerFirstNameInput.value = '';
+        customerLastNameInput.value = '';
+        customerDisplayFirstName.value = '';
+        customerDisplayLastName.value = '';
+    }
+
+    function selectCustomer(customer) {
+        customerIdInput.value = customer.id;
+        customerNameInput.value = customer.fullName;
+        customerFirstNameInput.value = customer.firstName;
+        customerLastNameInput.value = customer.lastName;
+        phoneInput.value = customer.phone;
+        customerDisplayFirstName.value = customer.firstName;
+        customerDisplayLastName.value = customer.lastName;
+        if (!customer.isRahkaranLinked) {
+            lookupMessage.textContent = 'مشتری در سیستم داخلی شناسایی شد، اما به راهکاران متصل نیست؛ تا تکمیل شناسه مشتری و کد تفصیلی راهکاران امکان ثبت سفارش وجود ندارد.';
+            lookupMessage.className = 'customer-lookup-message is-warning';
+        } else if (!customer.hasRahkaranDLCode) {
+            lookupMessage.textContent = 'مشتری به راهکاران متصل است، اما کد تفصیلی ندارد؛ تا تکمیل کد تفصیلی امکان ثبت سفارش وجود ندارد.';
+            lookupMessage.className = 'customer-lookup-message is-warning';
+        } else if (!customer.phone) {
+            lookupMessage.textContent = 'مشتری بدون شماره موبایل شناسایی شد و شناسه و کد تفصیلی راهکاران معتبر است؛ ثبت سفارش امکان‌پذیر است.';
+            lookupMessage.className = 'customer-lookup-message is-found';
+        } else {
+            lookupMessage.textContent = 'مشتری شناسایی و با اطلاعات راهکاران تطبیق داده شد.';
+            lookupMessage.className = 'customer-lookup-message is-found';
+        }
+    }
+
+    function openCustomerModal(phone) {
+        modalPhone.value = phone || '';
+        firstNameInput.value = '';
+        lastNameInput.value = '';
+        modalError.hidden = true;
+        modalError.textContent = '';
+        customerModal.hidden = false;
+        customerModal.setAttribute('aria-hidden', 'false');
+        document.body.classList.add('customer-modal-open');
+        window.setTimeout(() => firstNameInput.focus(), 0);
+    }
+
+    function closeCustomerModal() {
+        customerModal.hidden = true;
+        customerModal.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('customer-modal-open');
+    }
+
+    let customerLookupVersion = 0;
+
+    async function lookupCustomer(openWhenMissing) {
+        const requestVersion = ++customerLookupVersion;
+        const phone = phoneInput.value.trim();
+        if (!phone) {
+            clearSelectedCustomer();
+            lookupMessage.textContent = 'برای شناسایی مشتری، شماره موبایل را وارد کنید.';
+            lookupMessage.className = 'customer-lookup-message';
+            return false;
+        }
+
+        lookupMessage.textContent = 'در حال جست‌وجوی مشتری…';
+        lookupMessage.className = 'customer-lookup-message';
+
+        try {
+            const response = await fetch('@Url.Action("LookupByPhone", "Customers")?phone=' + encodeURIComponent(phone), {
+                headers: { 'Accept': 'application/json' }
+            });
+            if (!response.ok) throw new Error('lookup-failed');
+
+            const result = await response.json();
+            if (requestVersion !== customerLookupVersion) return false;
+            if (result.found) {
+                selectCustomer(result.customer);
+                return true;
+            }
+
+            clearSelectedCustomer();
+
+            if (result.invalid) {
+                lookupMessage.textContent = 'شماره موبایل معتبر نیست؛ شماره را به‌صورت 09xxxxxxxxx وارد کنید.';
+                lookupMessage.className = 'customer-lookup-message is-missing';
+                return false;
+            }
+
+            if (result.inactive) {
+                lookupMessage.textContent = 'این شماره متعلق به مشتری غیرفعال است؛ امکان ثبت سفارش برای آن وجود ندارد.';
+                lookupMessage.className = 'customer-lookup-message is-missing';
+                return false;
+            }
+
+            lookupMessage.textContent = 'مشتری پیدا نشد؛ اطلاعات مشتری جدید را وارد کنید.';
+            lookupMessage.className = 'customer-lookup-message is-missing';
+            if (openWhenMissing) openCustomerModal(phone);
+            return false;
+        } catch {
+            lookupMessage.textContent = 'ارتباط با سرور برای جست‌وجوی مشتری برقرار نشد.';
+            lookupMessage.className = 'customer-lookup-message is-missing';
+            return false;
+        }
+    }
+
+    phoneInput.addEventListener('input', function () {
+        customerLookupVersion++;
+        clearSelectedCustomer();
+        lookupMessage.textContent = 'برای جست‌وجو، پس از واردکردن شماره از فیلد خارج شوید.';
+        lookupMessage.className = 'customer-lookup-message';
+    });
+
+    phoneInput.addEventListener('blur', () => lookupCustomer(true));
+
+    let isSubmittingOrder = false;
+    orderForm.addEventListener('submit', async function (event) {
+        if (isSubmittingOrder) return;
+        event.preventDefault();
+
+        document.querySelectorAll('input[type=file][data-preview-target]').forEach(input => {
+            const tokenField = document.getElementById(input.id + 'DraftToken');
+            if (input.files && input.files.length && !tokenField.value && !input.disabled)
+                pendingImageUploads.push(uploadDraftImage(input));
+        });
+
+        if (pendingImageUploads.length) {
+            const uploadResults = await Promise.all(pendingImageUploads.splice(0));
+            if (uploadResults.some(success => !success)) {
+                lookupMessage.textContent = 'ثبت سفارش متوقف شد؛ بارگذاری یکی از تصاویر ناموفق بود. پیام زیر پیش‌نمایش تصویر را بررسی کنید.';
+                lookupMessage.className = 'customer-lookup-message is-missing';
+                return;
+            }
+        }
+
+        if (!customerIdInput.value) {
+            lookupMessage.textContent = 'ابتدا مشتری را از نتایج جست‌وجوی نام، نام خانوادگی یا موبایل انتخاب کنید.';
+            lookupMessage.className = 'customer-lookup-message is-missing';
+            return;
+        }
+
+        isSubmittingOrder = true;
+        orderForm.requestSubmit();
+    });
+
+    document.querySelectorAll('[data-customer-modal-close]').forEach(button => {
+        button.addEventListener('click', closeCustomerModal);
+    });
+
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !customerModal.hidden) closeCustomerModal();
+    });
+
+    saveCustomerButton.addEventListener('click', async function () {
+        const firstName = firstNameInput.value.trim();
+        const lastName = lastNameInput.value.trim();
+        if (!firstName || !lastName) {
+            modalError.textContent = 'نام و نام خانوادگی را وارد کنید.';
+            modalError.hidden = false;
+            return;
+        }
+
+        const payload = new FormData();
+        payload.append('FirstName', firstName);
+        payload.append('LastName', lastName);
+        payload.append('Phone', modalPhone.value.trim());
+        if (antiForgeryToken) payload.append('__RequestVerificationToken', antiForgeryToken);
+
+        saveCustomerButton.disabled = true;
+        saveCustomerButton.textContent = 'در حال ثبت…';
+        modalError.hidden = true;
+
+        try {
+            const response = await fetch('@Url.Action("Create", "Customers")', {
+                method: 'POST',
+                body: payload,
+                headers: { 'Accept': 'application/json' }
+            });
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                throw new Error(result.message || 'ثبت مشتری انجام نشد.');
+            }
+
+            selectCustomer(result.customer);
+            closeCustomerModal();
+        } catch (error) {
+            modalError.textContent = error.message || 'ثبت مشتری انجام نشد؛ دوباره تلاش کنید.';
+            modalError.hidden = false;
+        } finally {
+            saveCustomerButton.disabled = false;
+            saveCustomerButton.textContent = 'ثبت و انتخاب مشتری';
+        }
+    });
+
+    if (customerIdInput.value && customerNameInput.value) {
+        customerDisplayFirstName.value = customerFirstNameInput.value;
+        customerDisplayLastName.value = customerLastNameInput.value;
+        lookupMessage.textContent = 'مشتری انتخاب‌شده؛ برای مشاهده وضعیت اتصال، شماره موبایل را دوباره جست‌وجو کنید.';
+        lookupMessage.className = 'customer-lookup-message';
+    }
+
+    const codeInput = document.getElementById('ReferrerCode');
+    const nameOutput = document.getElementById('referrerName');
+    let lookupTimer;
+    codeInput.addEventListener('input', function () {
+        clearTimeout(lookupTimer);
+        const code = this.value.trim();
+        nameOutput.textContent = '';
+        nameOutput.className = 'referrer-feedback';
+        if (!code) return;
+        nameOutput.textContent = 'در حال بررسی کد معرف…';
+        lookupTimer = setTimeout(async () => {
+            try {
+                const response = await fetch('@Url.Action("LookupReferrer", "Orders")?code=' + encodeURIComponent(code));
+                const result = await response.json();
+                nameOutput.textContent = result.found ? result.fullName : 'کد معرف پیدا نشد';
+                nameOutput.classList.toggle('is-found', result.found);
+                nameOutput.classList.toggle('is-missing', !result.found);
+            } catch {
+                nameOutput.textContent = 'بررسی کد معرف انجام نشد';
+                nameOutput.classList.add('is-missing');
+            }
+        }, 300);
+    });
+})();
+</script>
+}

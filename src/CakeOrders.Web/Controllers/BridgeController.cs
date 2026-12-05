@@ -4,6 +4,7 @@ using System.Security.Claims;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
 using CakeOrders.Web.Authentication;
+using CakeOrders.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,7 @@ namespace CakeOrders.Web.Controllers;
 [ApiController]
 [Route("api/bridge")]
 [Authorize(Policy = BridgeAuthenticationDefaults.Policy)]
-public sealed class BridgeController(CakeOrdersDbContext db) : ControllerBase
+public sealed class BridgeController(CakeOrdersDbContext db, IOrderProductionRoutingService productionRouting) : ControllerBase
 {
     [HttpGet("terminals/current")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -67,6 +68,59 @@ public sealed class BridgeController(CakeOrdersDbContext db) : ControllerBase
                 connectionType = register.PosTerminal.ConnectionType,
                 terminalCode = register.PosTerminal.TerminalCode
             }
+        });
+    }
+
+    /// <summary>
+    /// Returns the payment already claimed by this Bridge installation, if any.
+    /// This endpoint is read-only and never claims or changes a payment.
+    /// </summary>
+    [HttpGet("payments/active")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> GetActivePayment(CancellationToken cancellationToken)
+    {
+        DisableCaching();
+
+        var identity = GetBridgeIdentity();
+        if (identity is null)
+            return Unauthorized(new { error = "invalid_bridge_identity" });
+
+        var payment = await db.PaymentTransactions
+            .AsNoTracking()
+            .Where(x =>
+                x.CashRegisterId == identity.Value.CashRegisterId &&
+                x.BridgeInstallationId == identity.Value.InstallationId &&
+                x.Status == PaymentTransactionStatus.Processing)
+            .OrderByDescending(x => x.ProcessingAtUtc)
+            .ThenByDescending(x => x.Id)
+            .Select(x => new
+            {
+                paymentId = x.Id,
+                merchantReference = x.MerchantReference,
+                amount = x.Amount,
+                currency = "IRR",
+                purpose = x.Purpose.ToString()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (payment is null)
+            return NoContent();
+
+        if (payment.amount <= 0 ||
+            decimal.Truncate(payment.amount) != payment.amount ||
+            payment.amount > long.MaxValue)
+        {
+            return Conflict(new { error = "invalid_active_payment_amount" });
+        }
+
+        return Ok(new
+        {
+            payment.paymentId,
+            payment.merchantReference,
+            amount = decimal.ToInt64(payment.amount),
+            payment.currency,
+            payment.purpose
         });
     }
 
@@ -276,8 +330,41 @@ public sealed class BridgeController(CakeOrdersDbContext db) : ControllerBase
             {
                 payment.Status = PaymentTransactionStatus.Succeeded;
                 payment.Order.PaidAmount += payment.Amount;
+                // Every confirmed POS payment (deposit or settlement) is sent to Rahkaran.
                 if (payment.Purpose == PaymentPurpose.Deposit)
                     payment.Order.DepositAmount += payment.Amount;
+
+                productionRouting.MarkDeliveredIfSettled(
+                    payment.Order, null, DateTime.UtcNow);
+
+                db.RahkaranReceiptOutbox.Add(new RahkaranReceiptOutbox
+                {
+                    OrderId = payment.OrderId,
+                    PaymentTransactionId = payment.Id,
+                    Source = RahkaranReceiptSource.PointOfSale,
+                    Purpose = payment.Purpose,
+                    Amount = payment.Amount,
+                    Status = RahkaranReceiptSyncStatus.Pending,
+                    CreatedAtUtc = DateTime.UtcNow
+                });
+
+                if (payment.Order.Status == OrderStatus.PendingReview &&
+                    ((payment.Order.RequestedDepositAmount > 0 &&
+                      payment.Order.DepositAmount >= payment.Order.RequestedDepositAmount) ||
+                     (payment.Order.RequestedDepositAmount == 0 &&
+                      !string.IsNullOrWhiteSpace(payment.Order.ReferrerCode))))
+                {
+                    var now = DateTime.UtcNow;
+                    var routed = await productionRouting.TryRouteBirthdayCakeAsync(
+                        payment.Order, null, now, cancellationToken);
+                    if (!routed)
+                    {
+                        payment.ResponseMessage = Limit(
+                            (payment.ResponseMessage ?? "") +
+                            " | پرداخت موفق ثبت شد؛ اما ارجاع خودکار به کارگاه انجام نشد و پس از تکمیل اطلاعات معرف/کارگاه دوباره بررسی می‌شود.",
+                            1000);
+                    }
+                }
             }
         }
         else if (isDefinitiveCancellation)

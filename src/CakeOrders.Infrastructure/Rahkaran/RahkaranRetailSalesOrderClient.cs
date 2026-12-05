@@ -1,0 +1,483 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace CakeOrders.Infrastructure.Rahkaran;
+
+public sealed record RahkaranRetailSalesOrderResult(
+    bool Succeeded,
+    string? SalesOrderId,
+    string? SalesOrderNumber,
+    int? Status,
+    decimal? NetPrice,
+    string? Error,
+    int HttpStatusCode);
+
+public interface IRahkaranRetailSalesOrderClient
+{
+    Task<RahkaranRetailSalesOrderResult> CalculateAmountAsync(
+        RahkaranRetailDocument document,
+        CancellationToken cancellationToken);
+
+    Task<RahkaranRetailSalesOrderResult> SaveSalesOrderAsync(
+        RahkaranRetailSaveSalesOrderRequest request,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<RahkaranEPaymentBankAccountDto>> GetEPaymentBankAccountsAsync(
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<RahkaranRetailCustomerDto>> FindCustomersAsync(
+        string query,
+        CancellationToken cancellationToken);
+
+    Task<RahkaranRetailCustomerResult> SaveCustomerAsync(
+        RahkaranRetailCustomerRequest request,
+        CancellationToken cancellationToken);
+}
+
+public sealed class RahkaranRetailSalesOrderClient(
+    HttpClient httpClient,
+    RahkaranAuthenticationSession session) : IRahkaranRetailSalesOrderClient
+{
+    private const string CalculateAmountEndpoint = "Retail/Api/RetailDocuments/SalesOrderService.svc/CalculateAmount";
+    private const string SaveSalesOrderEndpoint = "Retail/Api/RetailDocuments/SalesOrderService.svc/saveSalesOrder";
+    private const string EPaymentBankAccountsEndpoint = "Services/Retail/RetailShopService.svc/GetEPaymentBankAccounts";
+    private const string RetailGetCustomerEndpoint = "Services/Retail/CustomerService.svc/GetCustomer";
+    private const string RetailSaveCustomerEndpoint = "Services/Retail/CustomerService.svc/SaveCustomer";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    public async Task<RahkaranRetailSalesOrderResult> CalculateAmountAsync(
+        RahkaranRetailDocument document,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        await session.EnsureCashierSessionAsync(cancellationToken);
+
+        using var response = await httpClient.PostAsJsonAsync(CalculateAmountEndpoint, document, JsonOptions, cancellationToken);
+        return await ParseResponseAsync(response, cancellationToken);
+    }
+
+    public async Task<RahkaranRetailSalesOrderResult> SaveSalesOrderAsync(
+        RahkaranRetailSaveSalesOrderRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await session.EnsureCashierSessionAsync(cancellationToken);
+
+        using var response = await httpClient.PostAsJsonAsync(SaveSalesOrderEndpoint, request, JsonOptions, cancellationToken);
+        return await ParseResponseAsync(response, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<RahkaranEPaymentBankAccountDto>> GetEPaymentBankAccountsAsync(
+        CancellationToken cancellationToken)
+    {
+        await session.EnsureCashierSessionAsync(cancellationToken);
+        using var response = await httpClient.GetAsync(EPaymentBankAccountsEndpoint, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        var wrapper = await response.Content.ReadFromJsonAsync<RahkaranRetailListWrapper<RahkaranEPaymentBankAccountDto>>(
+            JsonOptions, cancellationToken);
+        return wrapper?.Result ?? [];
+    }
+
+    public async Task<IReadOnlyList<RahkaranRetailCustomerDto>> FindCustomersAsync(
+        string query,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return [];
+
+        await session.EnsureCashierSessionAsync(cancellationToken);
+        var url = $"{RetailGetCustomerEndpoint}?input={Uri.EscapeDataString(query.Trim())}&searchMode=0&page=1&count=20";
+        using var response = await httpClient.GetAsync(url, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            session.Invalidate();
+        if (!response.IsSuccessStatusCode)
+            return [];
+
+        var wrapper = await response.Content.ReadFromJsonAsync<RahkaranRetailListWrapper<RahkaranRetailCustomerDto>>(
+            JsonOptions, cancellationToken);
+        return wrapper?.Result ?? [];
+    }
+
+    public async Task<RahkaranRetailCustomerResult> SaveCustomerAsync(
+        RahkaranRetailCustomerRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await session.EnsureCashierSessionAsync(cancellationToken);
+
+        // Try bare CustomerRequestContract first; if WCF expects wrapped { "customer": ... } due to null-param error, retry once.
+        var first = await SendSaveCustomerAsync(request, cancellationToken);
+        if (!first.Succeeded &&
+            first.Error is not null &&
+            (first.Error.Contains("cannot be null", StringComparison.OrdinalIgnoreCase) ||
+             first.Error.Contains("Object reference not set", StringComparison.OrdinalIgnoreCase)))
+        {
+            return await SendSaveCustomerAsync(new { customer = request }, cancellationToken);
+        }
+
+        return first;
+    }
+
+    private async Task<RahkaranRetailCustomerResult> SendSaveCustomerAsync(
+        object payload,
+        CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.PostAsJsonAsync(RetailSaveCustomerEndpoint, payload, JsonOptions, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        var headerError = RahkaranAuthenticationSession.ExtractHeaderErrorSummary(response.Headers);
+
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            session.Invalidate();
+
+        RahkaranRetailCustomerSaveResponse? parsed = null;
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            try
+            {
+                parsed = JsonSerializer.Deserialize<RahkaranRetailCustomerSaveResponse>(body, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                parsed = null;
+            }
+        }
+
+        var metadataError = parsed?.Metadata?.ErrorMessage;
+        if (!string.IsNullOrWhiteSpace(metadataError) &&
+            (metadataError.Contains("صندوق برای مدتی بدون استفاده مانده است", StringComparison.Ordinal) ||
+             metadataError.Contains("دوباره وارد سیستم شوید", StringComparison.Ordinal)))
+        {
+            session.Invalidate();
+        }
+
+        if (!response.IsSuccessStatusCode || parsed?.Metadata?.IsSuccessfull == false)
+        {
+            return new RahkaranRetailCustomerResult(
+                false,
+                null,
+                null,
+                headerError ?? metadataError ?? body,
+                (int)response.StatusCode);
+        }
+
+        var customerId = parsed?.Result?.Id ?? 0;
+        if (customerId <= 0)
+        {
+            return new RahkaranRetailCustomerResult(
+                false,
+                null,
+                parsed?.Result?.Mobile,
+                headerError ?? metadataError ?? ("پاسخ SaveCustomer فاقد شناسه معتبر مشتری بود: " + body),
+                (int)response.StatusCode);
+        }
+
+        return new RahkaranRetailCustomerResult(
+            true,
+            customerId,
+            parsed?.Result?.Mobile,
+            null,
+            (int)response.StatusCode);
+    }
+
+    private async Task<RahkaranRetailSalesOrderResult> ParseResponseAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        var headerError = RahkaranAuthenticationSession.ExtractHeaderErrorSummary(response.Headers);
+
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            session.Invalidate();
+
+        RahkaranRetailServiceResponse? parsed = null;
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            try
+            {
+                parsed = JsonSerializer.Deserialize<RahkaranRetailServiceResponse>(body, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                parsed = null;
+            }
+        }
+
+        var metadataError = parsed?.Metadata?.ErrorMessage;
+        if (!string.IsNullOrWhiteSpace(metadataError) &&
+            (metadataError.Contains("صندوق برای مدتی بدون استفاده مانده است", StringComparison.Ordinal) ||
+             metadataError.Contains("دوباره وارد سیستم شوید", StringComparison.Ordinal)))
+        {
+            session.Invalidate();
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            return new RahkaranRetailSalesOrderResult(
+                false,
+                null,
+                null,
+                null,
+                null,
+                headerError ?? metadataError ?? body,
+                (int)response.StatusCode);
+        }
+
+        if (parsed?.Metadata?.IsSuccessfull == false)
+        {
+            return new RahkaranRetailSalesOrderResult(
+                false,
+                null,
+                null,
+                null,
+                null,
+                headerError ?? metadataError ?? body,
+                (int)response.StatusCode);
+        }
+
+        var doc = parsed?.Result;
+        if (doc is null || doc.Id <= 0)
+        {
+            return new RahkaranRetailSalesOrderResult(
+                false,
+                null,
+                doc?.Number,
+                doc?.Status,
+                doc?.NetPrice,
+                headerError ?? metadataError ?? ("پاسخ راهکاران فاقد شناسه معتبر سند بود: " + body),
+                (int)response.StatusCode);
+        }
+
+        return new RahkaranRetailSalesOrderResult(
+            true,
+            doc.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            doc.Number,
+            doc.Status,
+            doc.NetPrice,
+            null,
+            (int)response.StatusCode);
+    }
+}
+
+public sealed class RahkaranRetailSaveSalesOrderRequest
+{
+    [JsonPropertyName("document")] public RahkaranRetailDocument Document { get; init; } = new();
+    [JsonPropertyName("receipts")] public IReadOnlyList<RahkaranRetailReceipt> Receipts { get; init; } = [];
+    [JsonPropertyName("payments")] public IReadOnlyList<object> Payments { get; init; } = [];
+}
+
+public sealed class RahkaranRetailDocument
+{
+    [JsonPropertyName("id")] public long Id { get; init; }
+    [JsonPropertyName("inventoryId")] public long InventoryId { get; init; }
+    [JsonPropertyName("salesAreaId")] public long SalesAreaId { get; init; }
+    [JsonPropertyName("documentPatternId")] public long DocumentPatternId { get; init; } = 4;
+    [JsonPropertyName("documentType")] public int DocumentType { get; init; } = 2;
+    [JsonPropertyName("customerId")] public long CustomerId { get; init; }
+    [JsonPropertyName("Status")] public int Status { get; init; } = 1;
+    [JsonPropertyName("currencyId")] public long CurrencyId { get; init; } = 1;
+    [JsonPropertyName("description")] public string? Description { get; init; }
+    [JsonPropertyName("items")] public IReadOnlyList<RahkaranRetailDocumentItem> Items { get; init; } = [];
+    [JsonPropertyName("settlementPolicyId")] public long SettlementPolicyId { get; init; } = 2;
+    [JsonPropertyName("policies")] public IReadOnlyList<RahkaranRetailPolicy> Policies { get; init; } = [];
+    [JsonPropertyName("data")] public RahkaranRetailDocumentData Data { get; init; } = new();
+}
+
+public sealed class RahkaranRetailDocumentItem
+{
+    [JsonPropertyName("Id")] public long Id { get; init; }
+    [JsonPropertyName("inventoryId")] public long InventoryId { get; init; }
+    [JsonPropertyName("productId")] public long ProductId { get; init; }
+    [JsonPropertyName("quantity")] public decimal Quantity { get; init; }
+    [JsonPropertyName("unitId")] public long UnitId { get; init; }
+    [JsonPropertyName("fee")] public decimal Fee { get; init; }
+    [JsonPropertyName("price")] public decimal Price { get; init; }
+    [JsonPropertyName("policies")] public IReadOnlyList<object> Policies { get; init; } = [];
+}
+
+public sealed class RahkaranRetailDocumentData
+{
+    [JsonPropertyName("loyaltyProgramID")] public long LoyaltyProgramId { get; init; } = 1;
+    [JsonPropertyName("discountCards")] public IReadOnlyList<object> DiscountCards { get; init; } = [];
+}
+
+public sealed class RahkaranRetailPolicy
+{
+    [JsonPropertyName("policyId")] public long PolicyId { get; init; } = 47;
+    [JsonPropertyName("policyConditionId")] public long PolicyConditionId { get; init; } = 45;
+    [JsonPropertyName("policyConditionRowId")] public long PolicyConditionRowId { get; init; } = 47;
+    [JsonPropertyName("title")] public string Title { get; init; } = "پیش دریافت";
+    [JsonPropertyName("type")] public string Type { get; init; } = "PrePayment";
+    [JsonPropertyName("typeTitle")] public string TypeTitle { get; init; } = "پیش دریافت";
+    [JsonPropertyName("price")] public decimal Price { get; init; }
+    [JsonPropertyName("effect")] public int Effect { get; init; }
+    [JsonPropertyName("isIncluded")] public bool IsIncluded { get; init; } = true;
+    [JsonPropertyName("definitiveness")] public int Definitiveness { get; init; } = 2;
+    [JsonPropertyName("enforcement")] public int Enforcement { get; init; } = 4;
+    [JsonPropertyName("isReadOnly")] public bool IsReadOnly { get; init; }
+    [JsonPropertyName("isHeaderPolicy")] public bool IsHeaderPolicy { get; init; } = true;
+    [JsonPropertyName("isVisible")] public bool IsVisible { get; init; } = true;
+    [JsonPropertyName("isInternal")] public bool IsInternal { get; init; }
+    [JsonPropertyName("outputs")] public IReadOnlyList<RahkaranRetailPolicyIo> Outputs { get; init; } = [];
+    [JsonPropertyName("inputs")] public IReadOnlyList<RahkaranRetailPolicyIo> Inputs { get; init; } = [];
+
+    public static RahkaranRetailPolicy CreatePercentagePrePayment(
+        long policyId,
+        long conditionId,
+        long conditionRowId,
+        long currencyId,
+        decimal baseValue,
+        decimal percentage,
+        decimal calculatedAmount)
+    {
+        var io = new RahkaranRetailPolicyIo
+        {
+            Type = 3,
+            IsMandatory = true,
+            Title = "پیش دریافت",
+            TitleSecondLanguage = "Percentage PrePayment",
+            NumericValue = new RahkaranRetailPolicyNumericValue
+            {
+                IsPercentageBased = true,
+                Value = percentage,
+                BaseValue = baseValue,
+                Percentage = percentage,
+                CurrencyId = currencyId,
+                CanChangeValue = true,
+                ValueChanged = true,
+                Description = calculatedAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            }
+        };
+
+        return new RahkaranRetailPolicy
+        {
+            PolicyId = policyId,
+            PolicyConditionId = conditionId,
+            PolicyConditionRowId = conditionRowId,
+            Price = calculatedAmount,
+            Outputs = [io],
+            Inputs = [io]
+        };
+    }
+}
+
+public sealed class RahkaranRetailPolicyIo
+{
+    [JsonPropertyName("type")] public int Type { get; init; } = 3;
+    [JsonPropertyName("isMandatory")] public bool? IsMandatory { get; init; }
+    [JsonPropertyName("ismultiValue")] public bool? IsMultiValue { get; init; }
+    [JsonPropertyName("title")] public string? Title { get; init; }
+    [JsonPropertyName("titleSecondLanguage")] public string? TitleSecondLanguage { get; init; }
+    [JsonPropertyName("stringValue")] public string? StringValue { get; init; }
+    [JsonPropertyName("referenceValue")] public object? ReferenceValue { get; init; }
+    [JsonPropertyName("numericValue")] public RahkaranRetailPolicyNumericValue? NumericValue { get; init; }
+    [JsonPropertyName("lookupValue")] public object? LookupValue { get; init; }
+    [JsonPropertyName("dateTimeValue")] public object? DateTimeValue { get; init; }
+    [JsonPropertyName("booleanValue")] public bool? BooleanValue { get; init; }
+    [JsonPropertyName("multiValue")] public object? MultiValue { get; init; }
+}
+
+public sealed class RahkaranRetailPolicyNumericValue
+{
+    [JsonPropertyName("isPercentageBased")] public bool IsPercentageBased { get; init; } = true;
+    [JsonPropertyName("value")] public decimal Value { get; init; }
+    [JsonPropertyName("baseValue")] public decimal BaseValue { get; init; }
+    [JsonPropertyName("percentage")] public decimal Percentage { get; init; }
+    [JsonPropertyName("currencyID")] public long? CurrencyId { get; init; }
+    [JsonPropertyName("canChangeValue")] public bool CanChangeValue { get; init; } = true;
+    [JsonPropertyName("valueChanged")] public bool ValueChanged { get; init; } = true;
+    [JsonPropertyName("description")] public string? Description { get; init; }
+}
+
+public sealed class RahkaranRetailReceipt
+{
+    [JsonPropertyName("key")] public string Key { get; init; } = "Cash";
+    [JsonPropertyName("amount")] public decimal Amount { get; init; }
+
+    [JsonPropertyName("attr")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RahkaranRetailReceiptAttr>? Attr { get; init; }
+}
+
+public sealed class RahkaranRetailReceiptAttr
+{
+    [JsonPropertyName("Key")] public string Key { get; init; } = string.Empty;
+    [JsonPropertyName("Value")] public string Value { get; init; } = string.Empty;
+}
+
+public sealed class RahkaranEPaymentBankAccountDto
+{
+    [JsonPropertyName("bankAccountID")] public long BankAccountId { get; init; }
+    [JsonPropertyName("bankAccountNumber")] public string? BankAccountNumber { get; init; }
+    [JsonPropertyName("bankID")] public long BankId { get; init; }
+    [JsonPropertyName("bankName")] public string? BankName { get; init; }
+}
+
+internal sealed class RahkaranRetailListWrapper<T>
+{
+    [JsonPropertyName("result")] public IReadOnlyList<T>? Result { get; init; }
+}
+
+internal sealed class RahkaranRetailServiceResponse
+{
+    [JsonPropertyName("metadata")] public RahkaranRetailMetadata? Metadata { get; init; }
+    [JsonPropertyName("result")] public RahkaranRetailDocumentResult? Result { get; init; }
+}
+
+internal sealed class RahkaranRetailMetadata
+{
+    [JsonPropertyName("isSuccessfull")] public bool? IsSuccessfull { get; init; }
+    [JsonPropertyName("errorMessage")] public string? ErrorMessage { get; init; }
+}
+
+internal sealed class RahkaranRetailDocumentResult
+{
+    [JsonPropertyName("id")] public long Id { get; init; }
+    [JsonPropertyName("number")] public string? Number { get; init; }
+    [JsonPropertyName("status")] public int? Status { get; init; }
+    [JsonPropertyName("netPrice")] public decimal? NetPrice { get; init; }
+}
+
+public sealed record RahkaranRetailCustomerResult(
+    bool Succeeded,
+    long? CustomerId,
+    string? Mobile,
+    string? Error,
+    int HttpStatusCode);
+
+public sealed class RahkaranRetailCustomerRequest
+{
+    [JsonPropertyName("Id")] public long Id { get; init; }
+    [JsonPropertyName("firstName")] public string FirstName { get; init; } = string.Empty;
+    [JsonPropertyName("lastName")] public string LastName { get; init; } = string.Empty;
+    [JsonPropertyName("mobile")] public string Mobile { get; init; } = string.Empty;
+    [JsonPropertyName("tel")] public string? Tel { get; init; }
+    [JsonPropertyName("currencyId")] public long? CurrencyId { get; init; } = 1;
+    [JsonPropertyName("salesOfficeId")] public long? SalesOfficeId { get; init; }
+    [JsonPropertyName("partyType")] public int PartyType { get; init; }
+    [JsonPropertyName("type")] public int Type { get; init; } = 1;
+}
+
+public sealed class RahkaranRetailCustomerDto
+{
+    [JsonPropertyName("Id"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long Id { get; init; }
+    [JsonPropertyName("customerName")] public string? CustomerName { get; init; }
+    [JsonPropertyName("firstName")] public string? FirstName { get; init; }
+    [JsonPropertyName("lastName")] public string? LastName { get; init; }
+    [JsonPropertyName("mobile")] public string? Mobile { get; init; }
+    [JsonPropertyName("tel")] public string? Tel { get; init; }
+    [JsonPropertyName("number")] public string? Number { get; init; }
+}
+
+internal sealed class RahkaranRetailCustomerSaveResponse
+{
+    [JsonPropertyName("metadata")] public RahkaranRetailMetadata? Metadata { get; init; }
+    [JsonPropertyName("result")] public RahkaranRetailCustomerDto? Result { get; init; }
+}

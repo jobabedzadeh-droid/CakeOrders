@@ -2,9 +2,9 @@ name: Build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feature/rahkaran-sales-request-outbox, feature/rahkaran-sales-request-mappings, feature/rahkaran-sales-request-dispatcher ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, feature/workshop-review-workflow ]
 
 jobs:
   build:

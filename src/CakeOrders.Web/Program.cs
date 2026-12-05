@@ -1,17 +1,126 @@
 ﻿using CakeOrders.Infrastructure.Data;
 using CakeOrders.Infrastructure.Identity;
+using CakeOrders.Infrastructure.Rahkaran;
 using CakeOrders.Web.Identity;
 using CakeOrders.Web.Authentication;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddScoped<CakeOrders.Web.Services.IUserNotificationService, CakeOrders.Web.Services.UserNotificationService>();
+builder.Services.AddScoped<CakeOrders.Web.Services.IOrderProductionRoutingService, CakeOrders.Web.Services.OrderProductionRoutingService>();
 
 builder.Services.AddControllersWithViews();
 builder.Services.AddDbContext<CakeOrdersDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("CakeOrders")));
+
+builder.Services.Configure<RahkaranOptions>(
+    builder.Configuration.GetSection(RahkaranOptions.SectionName));
+
+builder.Services.AddSingleton<System.Net.CookieContainer>();
+builder.Services.AddSingleton<RahkaranAuthenticationSession>();
+builder.Services.AddTransient<RahkaranAuthenticationHandler>();
+
+// Every Rahkaran client shares the same CookieContainer and authenticated session.
+
+builder.Services.AddHttpClient<IRahkaranReceiptClient, RahkaranReceiptClient>((serviceProvider, client) =>
+{
+    var rahkaran = serviceProvider.GetRequiredService<IOptions<RahkaranOptions>>().Value;
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(rahkaran.TimeoutSeconds, 5, 120));
+})
+    .ConfigurePrimaryHttpMessageHandler(serviceProvider => new HttpClientHandler
+    {
+        CookieContainer = serviceProvider.GetRequiredService<System.Net.CookieContainer>(),
+        UseCookies = true
+    })
+    .AddHttpMessageHandler<RahkaranAuthenticationHandler>();
+
+builder.Services.AddHttpClient<IRahkaranDepositReceiptClient, RahkaranDepositReceiptClient>((serviceProvider, client) =>
+{
+    var rahkaran = serviceProvider.GetRequiredService<IOptions<RahkaranOptions>>().Value;
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(rahkaran.TimeoutSeconds, 5, 120));
+})
+
+    .ConfigurePrimaryHttpMessageHandler(serviceProvider => new HttpClientHandler
+    {
+        CookieContainer = serviceProvider.GetRequiredService<System.Net.CookieContainer>(),
+        UseCookies = true
+    })
+    .AddHttpMessageHandler<RahkaranAuthenticationHandler>();
+
+builder.Services.AddHttpClient<IRahkaranCustomerClient, RahkaranCustomerClient>((serviceProvider, client) =>
+{
+    var rahkaran = serviceProvider.GetRequiredService<IOptions<RahkaranOptions>>().Value;
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(rahkaran.TimeoutSeconds, 5, 120));
+    if (Uri.TryCreate(rahkaran.ServiceBaseUrl, UriKind.Absolute, out var baseAddress))
+        client.BaseAddress = baseAddress.AbsoluteUri.EndsWith('/')
+            ? baseAddress
+            : new Uri(baseAddress.AbsoluteUri + "/");
+})
+    .ConfigurePrimaryHttpMessageHandler(serviceProvider => new HttpClientHandler
+    {
+        CookieContainer = serviceProvider.GetRequiredService<System.Net.CookieContainer>(),
+        UseCookies = true
+    })
+    .AddHttpMessageHandler<RahkaranAuthenticationHandler>();
+
+builder.Services.AddHttpClient<IRahkaranRetailSalesOrderClient, RahkaranRetailSalesOrderClient>((serviceProvider, client) =>
+{
+    var rahkaran = serviceProvider.GetRequiredService<IOptions<RahkaranOptions>>().Value;
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(rahkaran.TimeoutSeconds, 5, 120));
+    if (Uri.TryCreate(rahkaran.ServiceBaseUrl, UriKind.Absolute, out var baseAddress))
+        client.BaseAddress = baseAddress.AbsoluteUri.EndsWith('/')
+            ? baseAddress
+            : new Uri(baseAddress.AbsoluteUri + "/");
+})
+    .ConfigurePrimaryHttpMessageHandler(serviceProvider => new HttpClientHandler
+    {
+        CookieContainer = serviceProvider.GetRequiredService<System.Net.CookieContainer>(),
+        UseCookies = true
+    })
+    .AddHttpMessageHandler<RahkaranAuthenticationHandler>();
+
+builder.Services.AddHttpClient<IRahkaranSalesRequestClient, RahkaranSalesRequestClient>((serviceProvider, client) =>
+{
+    var rahkaran = serviceProvider.GetRequiredService<IOptions<RahkaranOptions>>().Value;
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(rahkaran.TimeoutSeconds, 5, 120));
+    if (Uri.TryCreate(rahkaran.ServiceBaseUrl, UriKind.Absolute, out var baseAddress))
+        client.BaseAddress = baseAddress.AbsoluteUri.EndsWith('/')
+            ? baseAddress
+            : new Uri(baseAddress.AbsoluteUri + "/");
+})
+    .ConfigurePrimaryHttpMessageHandler(serviceProvider => new HttpClientHandler
+    {
+        CookieContainer = serviceProvider.GetRequiredService<System.Net.CookieContainer>(),
+        UseCookies = true
+    })
+    .AddHttpMessageHandler<RahkaranAuthenticationHandler>();
+
+builder.Services.AddHostedService<CakeOrders.Web.Services.RahkaranSalesRequestOutboxWorker>();
+builder.Services.AddSingleton<CakeOrders.Web.Services.RahkaranReceiptOutboxWorker>();
+builder.Services.AddHostedService(serviceProvider =>
+    serviceProvider.GetRequiredService<CakeOrders.Web.Services.RahkaranReceiptOutboxWorker>());
+
+builder.Services.AddHttpClient<IRahkaranMasterDataClient, RahkaranMasterDataClient>((serviceProvider, client) =>
+{
+    var rahkaran = serviceProvider.GetRequiredService<IOptions<RahkaranOptions>>().Value;
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(rahkaran.TimeoutSeconds, 5, 120));
+
+    if (Uri.TryCreate(rahkaran.ServiceBaseUrl, UriKind.Absolute, out var baseAddress))
+        client.BaseAddress = baseAddress.AbsoluteUri.EndsWith('/')
+            ? baseAddress
+            : new Uri(baseAddress.AbsoluteUri + "/");
+})
+    .ConfigurePrimaryHttpMessageHandler(serviceProvider => new HttpClientHandler
+    {
+        CookieContainer = serviceProvider.GetRequiredService<System.Net.CookieContainer>(),
+        UseCookies = true
+    })
+    .AddHttpMessageHandler<RahkaranAuthenticationHandler>();
 
 builder.Services
     .AddIdentity<ApplicationUser, IdentityRole>(options =>
