@@ -711,8 +711,8 @@ public sealed class CustomersController(
                             x.Phone == string.Empty &&
                             (x.RahkaranCustomerId != null ||
                              (x.RahkaranRawDataJson != null &&
-                              (x.RahkaranRawDataJson.Contains(""createAttemptPending":true") ||
-                               x.RahkaranRawDataJson.Contains(""createAttemptFailed":true")))))
+                              (x.RahkaranRawDataJson.Contains("\"createAttemptPending\":true") ||
+                               x.RahkaranRawDataJson.Contains("\"createAttemptFailed\":true")))))
                 .OrderByDescending(x => x.CreatedAtUtc)
                 .Take(2)
                 .ToListAsync(cancellationToken);
@@ -784,7 +784,7 @@ public sealed class CustomersController(
 
         // A previous request may have reached Rahkaran but lost its response.
         // Never issue a second remote create call until that attempt is reconciled.
-        if (customer.RahkaranRawDataJson?.Contains(""createAttemptPending":true", StringComparison.Ordinal) == true)
+        if (customer.RahkaranRawDataJson?.Contains("\"createAttemptPending\":true", StringComparison.Ordinal) == true)
         {
             try
             {
@@ -832,7 +832,7 @@ public sealed class CustomersController(
         if (!canUseRetailCreate &&
             (settings?.SalesOfficeId is not long || settings.SalesCurrencyId is not long))
         {
-            customer.RahkaranRawDataJson = "{"createAttemptFailed":true}";
+            customer.RahkaranRawDataJson = "{\"createAttemptFailed\":true}";
             await db.SaveChangesAsync(cancellationToken);
             return "برای ایجاد مشتری در راهکاران، «مرکز فروش» و «ارز فروش» را در تنظیمات راهکاران تکمیل کنید.";
         }
@@ -852,13 +852,13 @@ public sealed class CustomersController(
                 return await RefreshRahkaranCustomerDetailsAsync(customer, cancellationToken);
             }
 
-            if (customer.RahkaranRawDataJson?.Contains(""createAttemptPending":true", StringComparison.Ordinal) == true)
+            if (customer.RahkaranRawDataJson?.Contains("\"createAttemptPending\":true", StringComparison.Ordinal) == true)
             {
                 await claimTransaction.CommitAsync(cancellationToken);
                 return "درخواست ایجاد این مشتری در حال انجام یا در انتظار تطبیق است؛ برای جلوگیری از ثبت تکراری، درخواست جدید ارسال نشد. چند لحظه بعد دوباره تلاش کنید.";
             }
 
-            customer.RahkaranRawDataJson = "{"createAttemptPending":true}";
+            customer.RahkaranRawDataJson = "{\"createAttemptPending\":true}";
             customer.UpdatedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(cancellationToken);
             await claimTransaction.CommitAsync(cancellationToken);
@@ -875,7 +875,7 @@ public sealed class CustomersController(
             catch (Exception ex)
             {
                 logger.LogError(ex, "Could not search Rahkaran customers before creating customer {LocalCustomerId}.", customer.Id);
-                customer.RahkaranRawDataJson = "{"createAttemptFailed":true}";
+                customer.RahkaranRawDataJson = "{\"createAttemptFailed\":true}";
                 await db.SaveChangesAsync(cancellationToken);
                 return "جست‌وجوی مشتری در راهکاران ناموفق بود؛ هیچ درخواست ایجاد مشتری ارسال نشد. پس از بررسی ارتباط دوباره تلاش کنید.";
             }
@@ -948,7 +948,7 @@ public sealed class CustomersController(
             {
                 if (retailCreated.HttpStatusCode is >= 400 and < 500)
                 {
-                    customer.RahkaranRawDataJson = "{"createAttemptFailed":true}";
+                    customer.RahkaranRawDataJson = "{\"createAttemptFailed\":true}";
                     await db.SaveChangesAsync(cancellationToken);
                 }
 
@@ -995,7 +995,7 @@ public sealed class CustomersController(
         {
             if (created.HttpStatusCode is >= 400 and < 500)
             {
-                customer.RahkaranRawDataJson = "{"createAttemptFailed":true}";
+                customer.RahkaranRawDataJson = "{\"createAttemptFailed\":true}";
                 await db.SaveChangesAsync(cancellationToken);
             }
 
