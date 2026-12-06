@@ -1,7 +1,9 @@
 @model CakeOrders.Web.ViewModels.Orders.OrderCreateViewModel
 @using CakeOrders.Domain.Entities
+@inject Microsoft.Extensions.Options.IOptions<CakeOrders.Infrastructure.Rahkaran.RahkaranOptions> RahkaranOptions
 @{
     ViewData["Title"] = "ثبت سفارش جدید";
+    var isRetailMode = RahkaranOptions.Value.UseRetailSalesOrderApi;
 }
 <div class="page-heading"><div><h1>ثبت سفارش جدید</h1><p>این فرم برای ثبت دستی سفارش حضوری است؛ مبلغ نهایی در سمت سرور محاسبه می‌شود.</p></div><a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a></div>
 <form asp-action="CreateBirthdayCake" method="post" enctype="multipart/form-data" class="order-form" data-draft-image-base-url="@Model.DraftImageBaseUrl">
@@ -212,6 +214,7 @@ body.customer-modal-open { overflow:hidden; }
     const saveCustomerButton = document.getElementById('saveNewCustomerButton');
     const firstNameSearch = customerDisplayFirstName;
     const lastNameSearch = customerDisplayLastName;
+    const isRetailMode = @(isRetailMode ? "true" : "false");
     const searchBoxes = [
         { input: phoneInput, results: document.getElementById('customerPhoneResults') },
         { input: firstNameSearch, results: document.getElementById('customerFirstNameResults') },
@@ -334,11 +337,21 @@ body.customer-modal-open { overflow:hidden; }
         customerDisplayFirstName.value = customer.firstName;
         customerDisplayLastName.value = customer.lastName;
         if (!customer.isRahkaranLinked) {
-            lookupMessage.textContent = 'مشتری در سیستم داخلی شناسایی شد، اما به راهکاران متصل نیست؛ تا تکمیل شناسه مشتری و کد تفصیلی راهکاران امکان ثبت سفارش وجود ندارد.';
-            lookupMessage.className = 'customer-lookup-message is-warning';
+            if (isRetailMode) {
+                lookupMessage.textContent = 'مشتری در سیستم داخلی شناسایی شد؛ در زمان ارسال سفارش به راهکاران خرده‌فروشی به‌صورت خودکار متصل یا ایجاد می‌شود.';
+                lookupMessage.className = 'customer-lookup-message is-found';
+            } else {
+                lookupMessage.textContent = 'مشتری در سیستم داخلی شناسایی شد، اما به راهکاران متصل نیست؛ تا تکمیل شناسه مشتری و کد تفصیلی راهکاران امکان ثبت سفارش وجود ندارد.';
+                lookupMessage.className = 'customer-lookup-message is-warning';
+            }
         } else if (!customer.hasRahkaranDLCode) {
-            lookupMessage.textContent = 'مشتری به راهکاران متصل است، اما کد تفصیلی ندارد؛ تا تکمیل کد تفصیلی امکان ثبت سفارش وجود ندارد.';
-            lookupMessage.className = 'customer-lookup-message is-warning';
+            if (isRetailMode) {
+                lookupMessage.textContent = 'مشتری شناسایی و با شناسه راهکاران (حالت خرده‌فروشی) تطبیق داده شد؛ ثبت سفارش امکان‌پذیر است.';
+                lookupMessage.className = 'customer-lookup-message is-found';
+            } else {
+                lookupMessage.textContent = 'مشتری به راهکاران متصل است، اما کد تفصیلی ندارد؛ تا تکمیل کد تفصیلی امکان ثبت سفارش وجود ندارد.';
+                lookupMessage.className = 'customer-lookup-message is-warning';
+            }
         } else if (!customer.phone) {
             lookupMessage.textContent = 'مشتری بدون شماره موبایل شناسایی شد و شناسه و کد تفصیلی راهکاران معتبر است؛ ثبت سفارش امکان‌پذیر است.';
             lookupMessage.className = 'customer-lookup-message is-found';

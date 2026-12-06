@@ -24,7 +24,7 @@ public sealed class RahkaranReceiptOutboxWorker(
         {
             try
             {
-                if (_options.Enabled)
+                if (_options.Enabled && !_options.UseRetailSalesOrderApi)
                     await ProcessOneAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
