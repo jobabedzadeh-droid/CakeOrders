@@ -406,7 +406,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         var cakeWorkshopExists = await db.Workshops.AnyAsync(
             x => x.BranchId == model.ProductionBranchId &&
                  x.IsActive &&
-                 x.Name == "کیک‌سازی",
+                 (x.Name == "کیک‌سازی" || x.Name == "کیک سازی"),
             cancellationToken);
 
         if (!cakeWorkshopExists)
@@ -641,6 +641,13 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             .AsNoTracking()
             .FirstOrDefaultAsync(x => x.OrderId == id, cancellationToken);
         ViewBag.RahkaranReceiptOutboxes = await db.RahkaranReceiptOutbox
+            .AsNoTracking()
+            .Where(x => x.OrderId == id)
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        ViewBag.PosPayments = await db.PaymentTransactions
             .AsNoTracking()
             .Where(x => x.OrderId == id)
             .OrderByDescending(x => x.CreatedAtUtc)
@@ -1039,7 +1046,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         try
         {
-            if (order.Status == OrderStatus.PendingReview &&
+            if (order.Status is OrderStatus.PendingReview or OrderStatus.Confirmed &&
                 ((order.RequestedDepositAmount > 0 && order.DepositAmount >= order.RequestedDepositAmount) ||
                  (order.RequestedDepositAmount == 0 && order.ReferrerId.HasValue)))
             {
@@ -1075,6 +1082,56 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     }
 
 
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ConfirmAndRoute(
+        long id,
+        CancellationToken cancellationToken)
+    {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
+        await using var transaction = await db.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        var order = await db.Orders
+            .FromSqlInterpolated($"SELECT * FROM [Orders] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (order is null)
+            return NotFound();
+
+        if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected)
+        {
+            TempData["Error"] = "امکان تأیید سفارش لغوشده یا ردشده وجود ندارد.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var actorUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var routed = await productionRouting.TryRouteBirthdayCakeAsync(
+            order,
+            actorUserId,
+            DateTime.UtcNow,
+            cancellationToken);
+
+        if (!routed && order.Status == OrderStatus.PendingReview)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            TempData["Error"] = "شرط بیعانه کامل یا کد معرف معتبر برقرار نیست یا کارگاه فعال کیک‌سازی پیدا نشد.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        TempData[routed ? "Success" : "Warning"] = routed
+            ? "سفارش تأیید شد، به کارگاه ارجاع گردید و در صف ارسال به راهکاران قرار گرفت."
+            : "سفارش تأیید شد، اما ارجاع به کارگاه تکمیل نشد؛ تنظیمات کارگاه شعبه را بررسی کنید.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = "Admin")]
@@ -1100,9 +1157,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             order.RahkaranCustomerId = parsedCustomerId.ToString(CultureInfo.InvariantCulture);
         }
 
-        if (order.Status != OrderStatus.Confirmed)
+        if (order.Status is OrderStatus.PendingReview or OrderStatus.Cancelled or OrderStatus.Rejected)
         {
-            TempData["Error"] = "ارسال مجدد به راهکاران فقط برای سفارش تأییدشده مجاز است.";
+            TempData["Error"] = "ارسال مجدد به راهکاران فقط برای سفارش تأییدشده یا ارسال‌شده به کارگاه مجاز است.";
             return RedirectToAction(nameof(Details), new { id });
         }
 

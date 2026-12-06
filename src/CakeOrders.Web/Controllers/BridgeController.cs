@@ -348,7 +348,7 @@ public sealed class BridgeController(CakeOrdersDbContext db, IOrderProductionRou
                     CreatedAtUtc = DateTime.UtcNow
                 });
 
-                if (payment.Order.Status == OrderStatus.PendingReview &&
+                if (payment.Order.Status is OrderStatus.PendingReview or OrderStatus.Confirmed &&
                     ((payment.Order.RequestedDepositAmount > 0 &&
                       payment.Order.DepositAmount >= payment.Order.RequestedDepositAmount) ||
                      (payment.Order.RequestedDepositAmount == 0 &&

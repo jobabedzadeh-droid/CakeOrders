@@ -170,8 +170,8 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         try
         {
             var order = entry.Order;
-            if (order.Status != OrderStatus.Confirmed)
-                throw new InvalidOperationException("درخواست فروش فقط برای سفارش تأییدشده مجاز است.");
+            if (order.Status is OrderStatus.PendingReview or OrderStatus.Cancelled or OrderStatus.Rejected)
+                throw new InvalidOperationException("درخواست فروش فقط برای سفارش تأییدشده یا ارسال‌شده به کارگاه مجاز است.");
 
             var settings = await db.RahkaranIntegrationSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct)
                 ?? throw new InvalidOperationException("تنظیمات اتصال راهکاران هنوز در سیستم ثبت نشده است.");
@@ -412,6 +412,22 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         entry.ProcessingStartedAtUtc = null;
         entry.LastError = null;
         order.RahkaranSalesRequestId = result.SalesOrderId;
+
+        var pendingDepositOutboxes = await db.RahkaranReceiptOutbox
+            .Where(x => x.OrderId == order.Id &&
+                        x.Purpose == PaymentPurpose.Deposit &&
+                        x.Status == RahkaranReceiptSyncStatus.Pending)
+            .ToListAsync(ct);
+        foreach (var receiptOutbox in pendingDepositOutboxes)
+        {
+            receiptOutbox.Status = RahkaranReceiptSyncStatus.Succeeded;
+            receiptOutbox.RemoteReceiptId = result.SalesOrderId;
+            receiptOutbox.RemoteReceiptNumber = result.SalesOrderNumber;
+            receiptOutbox.CompletedAtUtc = DateTime.UtcNow;
+            receiptOutbox.ProcessingStartedAtUtc = null;
+            receiptOutbox.LastError = null;
+        }
+
         await db.SaveChangesAsync(ct);
     }
 

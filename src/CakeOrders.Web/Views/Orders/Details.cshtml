@@ -1,5 +1,6 @@
 @model CakeOrders.Domain.Entities.Order
 @using CakeOrders.Domain.Entities
+@using System.Globalization
 @using CakeOrders.Web.Helpers
 @{
     ViewData["Title"] = "جزئیات سفارش";
@@ -31,6 +32,21 @@
     {
         <a asp-controller="OrderPayments" asp-action="Start" asp-route-orderId="@Model.Id" class="btn btn-primary">درخواست پرداخت کارت‌خوان</a>
         <a asp-controller="OrderPayments" asp-action="History" asp-route-orderId="@Model.Id" class="btn btn-secondary">سوابق پرداخت</a>
+    }
+    @{
+        var canCompleteRouting =
+            !isWorkshopMember &&
+            Model.Status == OrderStatus.PendingReview &&
+            ((Model.RequestedDepositAmount > 0 && Model.DepositAmount >= Model.RequestedDepositAmount) ||
+             (Model.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(Model.ReferrerCode)));
+    }
+    @if (canCompleteRouting)
+    {
+        <form asp-action="ConfirmAndRoute" method="post" style="display:inline">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-primary">تأیید و ارسال به کارگاه و راهکاران</button>
+        </form>
     }
 </div>
 @if (TempData["Success"] is string message)
@@ -153,6 +169,7 @@
         <div><small>زمان تحویل</small><b>@PersianDateTime.Format(Model.DeliveryAt)</b></div>
         <div><small>مبلغ نهایی</small><b>@Model.FinalAmount.ToString("N0")</b></div>
         <div><small>بیعانه پرداخت‌شده</small><b>@Model.DepositAmount.ToString("N0")</b></div>
+        <div><small>جمع کل پرداختی</small><b>@Model.PaidAmount.ToString("N0")</b></div>
         <div><small>بیعانه درخواستی</small><b>@Model.RequestedDepositAmount.ToString("N0")</b></div>
         <div><small>وضعیت بیعانه</small><b>@(Model.RequestedDepositAmount <= 0 ? "بدون بیعانه" : Model.DepositAmount >= Model.RequestedDepositAmount ? "پرداخت کامل" : Model.DepositAmount > 0 ? "پرداخت ناقص" : "در انتظار پرداخت")</b></div>
         <div><small>مانده</small><b>@Model.RemainingAmount.ToString("N0")</b></div>
@@ -246,9 +263,18 @@
                     }
                 </select>
             </div>
+            @{
+                var defaultCashAmount = Model.RequestedDepositAmount > Model.DepositAmount
+                    ? Math.Min(Model.RequestedDepositAmount - Model.DepositAmount, Model.RemainingAmount)
+                    : Model.RemainingAmount;
+                var maxCashAmount = (long)Math.Floor(Model.RemainingAmount);
+                var defaultCashInt = (long)Math.Floor(Math.Max(1m, defaultCashAmount));
+            }
             <div class="form-group">
                 <label for="cashAmount">مبلغ دریافتی (ریال)</label>
-                <input id="cashAmount" name="amount" type="number" min="1" max="@Model.RemainingAmount"
+                <input id="cashAmount" name="amount" type="number" min="1"
+                       max="@maxCashAmount.ToString(CultureInfo.InvariantCulture)"
+                       value="@defaultCashInt.ToString(CultureInfo.InvariantCulture)"
                        step="1" class="form-control" required />
             </div>
             <div class="form-group">
@@ -291,7 +317,8 @@
                 </thead>
                 <tbody>
                     @foreach (var history in Model.StatusHistory
-                        .OrderByDescending(x => x.ChangedAtUtc))
+                        .OrderByDescending(x => x.ChangedAtUtc)
+                        .ThenByDescending(x => x.Id))
                     {
                         var changedByName =
                             history.ChangedByUserId != null &&
@@ -364,6 +391,44 @@
         <p class="text-muted">هنوز دریافت نقدی برای این سفارش ثبت نشده است.</p>
     }
 </section>
+
+@{
+    var posPayments = ViewBag.PosPayments as List<PaymentTransaction>
+        ?? new List<PaymentTransaction>();
+}
+@if (posPayments.Count > 0)
+{
+    <section class="form-panel">
+        <h3>سوابق پرداخت کارت‌خوان</h3>
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>تاریخ ثبت</th>
+                        <th>نوع پرداخت</th>
+                        <th>مبلغ (ریال)</th>
+                        <th>وضعیت</th>
+                        <th>شماره پیگیری</th>
+                        <th>توضیحات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var pos in posPayments)
+                    {
+                        <tr>
+                            <td>@PersianDateTime.Format(pos.CreatedAtUtc)</td>
+                            <td>@(pos.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
+                            <td>@pos.Amount.ToString("N0")</td>
+                            <td>@pos.Status</td>
+                            <td dir="ltr">@(pos.TraceNumber ?? "—")</td>
+                            <td>@(pos.ResponseMessage ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
 
 @{
     var orderChangeLogs =

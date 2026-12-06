@@ -95,7 +95,7 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db, IOrderProduc
             CreatedAtUtc = now
         });
 
-        if (order.Status == OrderStatus.PendingReview &&
+        if (order.Status is OrderStatus.PendingReview or OrderStatus.Confirmed &&
             ((order.RequestedDepositAmount > 0 && order.DepositAmount >= order.RequestedDepositAmount) ||
              (order.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(order.ReferrerCode))))
         {
@@ -436,17 +436,48 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db, IOrderProduc
         if (order is null)
             return NotFound();
 
-        var payments = await db.PaymentTransactions
+        var posPayments = await db.PaymentTransactions
             .AsNoTracking()
             .Where(x => x.OrderId == orderId)
             .OrderByDescending(x => x.CreatedAtUtc)
             .ThenByDescending(x => x.Id)
             .ToListAsync(cancellationToken);
 
-        ViewBag.OrderId = order.Id;
-        ViewBag.OrderNumber = order.OrderNumber;
+        var cashPayments = await db.OrderCashPayments
+            .AsNoTracking()
+            .Where(x => x.OrderId == orderId)
+            .OrderByDescending(x => x.ReceivedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(cancellationToken);
 
-        return View(payments);
+        var receiverIds = cashPayments
+            .Select(x => x.ReceivedByUserId)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct()
+            .ToList();
+
+        var cashReceiverNames = receiverIds.Count == 0
+            ? new Dictionary<string, string>()
+            : await db.Users
+                .AsNoTracking()
+                .Where(x => receiverIds.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, x => x.DisplayName, cancellationToken);
+
+        var model = new OrderPaymentHistoryViewModel
+        {
+            OrderId = order.Id,
+            OrderNumber = order.OrderNumber,
+            FinalAmount = order.FinalAmount,
+            RequestedDepositAmount = order.RequestedDepositAmount,
+            DepositAmount = order.DepositAmount,
+            PaidAmount = order.PaidAmount,
+            RemainingAmount = order.RemainingAmount,
+            CashPayments = cashPayments,
+            CashReceiverNames = cashReceiverNames,
+            PosPayments = posPayments
+        };
+
+        return View(model);
     }
 
     private async Task<bool> IsWorkshopMemberAsync(CancellationToken cancellationToken)

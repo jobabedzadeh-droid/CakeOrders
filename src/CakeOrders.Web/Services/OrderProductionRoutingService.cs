@@ -25,23 +25,46 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db)
         if (!hasRequiredDeposit && !hasZeroDepositReferral)
             return false;
 
-        if (!await EnsureBirthdayCakeTaskAsync(order, actorUserId, now, cancellationToken))
+        if (order.Status == OrderStatus.PendingReview)
+        {
+            ChangeOrderStatus(
+                order,
+                OrderStatus.Confirmed,
+                actorUserId,
+                now,
+                hasZeroDepositReferral
+                    ? "تأیید خودکار سفارش به‌دلیل ثبت کد معرف معتبر برای سفارش بدون بیعانه."
+                    : "تأیید خودکار سفارش پس از تکمیل پرداخت بیعانه.");
+        }
+
+        if (order.Status != OrderStatus.PendingReview &&
+            order.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected))
+        {
+            await RahkaranSalesRequestOutboxEnqueuer.EnqueueIfMissingAsync(
+                db, order.Id, now, cancellationToken);
+        }
+
+        var routingTimestamp = now.AddMilliseconds(10);
+        if (!await EnsureBirthdayCakeTaskAsync(order, actorUserId, routingTimestamp, cancellationToken))
             return false;
 
-        var taskExists = await db.ProductionTasks.AnyAsync(x => x.OrderId == order.Id, cancellationToken);
+        // Check Local first because EnsureBirthdayCakeTaskAsync adds new ProductionTask entities before SaveChangesAsync.
+        var taskExists =
+            db.ProductionTasks.Local.Any(x => x.OrderId == order.Id && x.Status != ProductionTaskStatus.Rejected) ||
+            await db.ProductionTasks.AnyAsync(
+                x => x.OrderId == order.Id && x.Status != ProductionTaskStatus.Rejected,
+                cancellationToken);
+
         if (taskExists && order.Status is OrderStatus.PendingReview or OrderStatus.Confirmed)
         {
             ChangeOrderStatus(
                 order,
                 OrderStatus.SentToWorkshop,
                 actorUserId,
-                now,
+                routingTimestamp,
                 hasZeroDepositReferral
                     ? "ارجاع خودکار به کارگاه به‌دلیل ثبت کد معرف معتبر برای سفارش بدون بیعانه."
                     : "ارجاع خودکار به کارگاه پس از تکمیل پرداخت بیعانه.");
-
-            await RahkaranSalesRequestOutboxEnqueuer.EnqueueIfMissingAsync(
-                db, order.Id, now, cancellationToken);
         }
 
         return true;
@@ -96,9 +119,10 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db)
             return false;
 
         var workshopId = await db.Workshops
-            .Where(x => x.BranchId == branchId && x.IsActive && x.Name == "کیک‌سازی")
+            .Where(x => x.BranchId == branchId && x.IsActive && (x.Name == "کیک‌سازی" || x.Name == "کیک سازی"))
+            .OrderByDescending(x => x.Name == "کیک‌سازی")
             .Select(x => (long?)x.Id)
-            .SingleOrDefaultAsync(cancellationToken);
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (!workshopId.HasValue)
             return false;

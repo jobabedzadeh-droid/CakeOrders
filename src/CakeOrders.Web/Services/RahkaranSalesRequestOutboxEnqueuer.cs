@@ -16,8 +16,9 @@ public static class RahkaranSalesRequestOutboxEnqueuer
         DateTime nowUtc,
         CancellationToken cancellationToken)
     {
-        var exists = await db.RahkaranSalesRequestOutbox
-            .AnyAsync(x => x.OrderId == orderId, cancellationToken);
+        var exists =
+            db.RahkaranSalesRequestOutbox.Local.Any(x => x.OrderId == orderId) ||
+            await db.RahkaranSalesRequestOutbox.AnyAsync(x => x.OrderId == orderId, cancellationToken);
 
         if (exists)
             return;
