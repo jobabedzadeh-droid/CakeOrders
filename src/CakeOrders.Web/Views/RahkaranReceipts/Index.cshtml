@@ -1,6 +1,5 @@
 @model CakeOrders.Web.ViewModels.Integrations.Rahkaran.RahkaranReceiptOutboxListViewModel
 @using CakeOrders.Domain.Entities
-
 @{
     ViewData["Title"] = "رسیدهای راهکاران";
 }
@@ -8,7 +7,7 @@
 <div class="page-header">
     <div>
         <h1>رسیدهای مالی راهکاران</h1>
-        <p>مشاهده صف رسیدها و ارسال دستی و کنترل‌شده هر رسید</p>
+        <p>مشاهده صف رسیدها، خطاهای ارسال و ارسال یا ارسال مجدد کنترل‌شده هر رسید</p>
     </div>
 </div>
 
@@ -23,14 +22,12 @@
 
 <div class="card" style="margin-bottom: 1rem;">
     <div class="card-body">
-        <strong>حالت ارسال دستی</strong>
+        <strong>حالت ارسال و ارسال مجدد دستی</strong>
         <p>
-            دکمه «ارسال همین رسید» فقط همان ردیف انتخاب‌شده را پردازش می‌کند؛
-            Worker خودکار همچنان تابع تنظیم <code>Rahkaran:Enabled</code> است.
-            نتیجه نامشخص یا خطا به‌صورت خودکار دوباره ارسال نمی‌شود و نیازمند بررسی دستی است.
+            برای رسیدهای در صف از دکمه «ارسال همین رسید» و برای رسیدهای ناموفق (نیازمند بررسی) پس از رفع خطا (مثلاً تکمیل کد تفصیلی مشتری یا تنظیمات مالی) از دکمه «ارسال مجدد به راهکاران» استفاده کنید.
         </p>
         <p class="text-muted">
-            ارسال دستی یک عملیات واقعی مالی در راهکاران است. پیش از تأیید، مبلغ، مشتری و نگاشت‌های مالی را بررسی کنید.
+            ارسال دستی یک عملیات واقعی مالی در راهکاران است. اگر خطای قبلی به‌دلیل قطع ارتباط بوده، ابتدا در راهکاران بررسی کنید سند تکراری ثبت نشود.
         </p>
     </div>
 </div>
@@ -50,9 +47,10 @@
                             <th>شناسه</th>
                             <th>سفارش</th>
                             <th>مشتری</th>
-                            <th>نوع</th>
+                            <th>بابت</th>
+                            <th>روش</th>
                             <th>مبلغ</th>
-                            <th>وضعیت</th>
+                            <th>وضعیت و خطا</th>
                             <th>شماره رسید راهکاران</th>
                             <th>زمان ثبت</th>
                             <th>عملیات</th>
@@ -72,6 +70,7 @@
                                 @item.CustomerName
                                 <small class="d-block text-muted">@item.CustomerPhone</small>
                             </td>
+                            <td>@(item.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
                             <td>@(item.Source == RahkaranReceiptSource.Cash ? "نقدی" : "کارت‌خوان")</td>
                             <td>@item.Amount.ToString("N0")</td>
                             <td>
@@ -92,7 +91,7 @@
                                 }
                                 @if (!string.IsNullOrWhiteSpace(item.LastError))
                                 {
-                                    <small class="d-block text-danger" title="@item.LastError">جزئیات خطا ثبت شده است</small>
+                                    <small class="d-block text-danger mt-1">@item.LastError</small>
                                 }
                             </td>
                             <td>@(string.IsNullOrWhiteSpace(item.RemoteReceiptNumber) ? "—" : item.RemoteReceiptNumber)</td>
@@ -105,6 +104,15 @@
                                         @Html.AntiForgeryToken()
                                         <input type="hidden" name="id" value="@item.Id" />
                                         <button type="submit" class="btn btn-primary btn-sm">ارسال همین رسید</button>
+                                    </form>
+                                }
+                                else if (item.Status == RahkaranReceiptSyncStatus.NeedsReview)
+                                {
+                                    <form asp-controller="RahkaranReceipts" asp-action="Retry" method="post"
+                                          onsubmit="return confirm('آیا مطمئن هستید این رسید قبلاً در راهکاران ثبت نشده و می‌خواهید دوباره ارسال شود؟');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@item.Id" />
+                                        <button type="submit" class="btn btn-primary btn-sm">ارسال مجدد به راهکاران</button>
                                     </form>
                                 }
                                 else

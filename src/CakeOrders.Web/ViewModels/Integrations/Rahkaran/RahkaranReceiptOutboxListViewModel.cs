@@ -16,6 +16,7 @@ public sealed class RahkaranReceiptOutboxRowViewModel
     public string? CustomerName { get; init; }
     public string? CustomerPhone { get; init; }
     public RahkaranReceiptSource Source { get; init; }
+    public PaymentPurpose Purpose { get; init; }
     public RahkaranReceiptSyncStatus Status { get; init; }
     public decimal Amount { get; init; }
     public DateTime CreatedAtUtc { get; init; }

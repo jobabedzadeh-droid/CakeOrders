@@ -30,6 +30,7 @@ public sealed class RahkaranReceiptsController(
                 CustomerName = x.Order.CustomerName,
                 CustomerPhone = x.Order.CustomerPhone,
                 Source = x.Source,
+                Purpose = x.Purpose,
                 Status = x.Status,
                 Amount = x.Amount,
                 CreatedAtUtc = x.CreatedAtUtc,
@@ -43,7 +44,7 @@ public sealed class RahkaranReceiptsController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Dispatch(long id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Dispatch(long id, long? returnOrderId, CancellationToken cancellationToken)
     {
         if (id <= 0)
             return BadRequest();
@@ -52,19 +53,43 @@ public sealed class RahkaranReceiptsController(
 
         if (status is null)
         {
-            TempData["Error"] = "این رسید دیگر در وضعیت «در انتظار ارسال» نیست یا قبلاً توسط پردازش دیگری دریافت شده است. فهرست را تازه‌سازی کنید.";
-            return RedirectToAction(nameof(Index));
+            TempData["Error"] = "این رسید دیگر در وضعیت «در انتظار ارسال» نیست یا قبلاً توسط پردازش دیگری دریافت شده است.";
+            return RedirectBack(returnOrderId);
         }
 
         if (status == RahkaranReceiptSyncStatus.Succeeded)
-        {
             TempData["Success"] = "رسید انتخاب‌شده با موفقیت در راهکاران ثبت شد.";
-        }
         else
+            TempData["Error"] = "ارسال رسید به نتیجه قطعی موفقیت نرسید و به وضعیت «نیازمند بررسی» منتقل شد. پیش از تلاش مجدد، جزئیات خطا و وضعیت راهکاران را بررسی کنید.";
+
+        return RedirectBack(returnOrderId);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Retry(long id, long? returnOrderId, CancellationToken cancellationToken)
+    {
+        if (id <= 0)
+            return BadRequest();
+
+        var status = await receiptWorker.RetryAndDispatchAsync(id, cancellationToken);
+
+        if (status is null)
         {
-            TempData["Error"] = "ارسال رسید به نتیجه قطعی موفقیت نرسید و برای جلوگیری از ثبت تکراری به وضعیت «نیازمند بررسی» منتقل شد. قبل از هر اقدام بعدی، راهکاران را بررسی کنید.";
+            TempData["Error"] = "این رسید در وضعیت «در انتظار ارسال» یا «نیازمند بررسی» نیست.";
+            return RedirectBack(returnOrderId);
         }
 
-        return RedirectToAction(nameof(Index));
+        if (status == RahkaranReceiptSyncStatus.Succeeded)
+            TempData["Success"] = "رسید انتخاب‌شده با موفقیت به راهکاران ارسال و ثبت شد.";
+        else
+            TempData["Error"] = "ارسال مجدد رسید ناموفق بود. جزئیات خطا در ردیف رسید ثبت شده است.";
+
+        return RedirectBack(returnOrderId);
     }
+
+    private IActionResult RedirectBack(long? returnOrderId) =>
+        returnOrderId is > 0
+            ? RedirectToAction("Details", "Orders", new { id = returnOrderId.Value })
+            : RedirectToAction(nameof(Index));
 }

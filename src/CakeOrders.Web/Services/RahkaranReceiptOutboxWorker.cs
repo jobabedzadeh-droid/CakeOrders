@@ -42,9 +42,20 @@ public sealed class RahkaranReceiptOutboxWorker(
     /// This administrative path is available while automatic dispatch is disabled.
     /// The row is claimed under an update lock to prevent races with the background worker.
     /// </summary>
-    public async Task<RahkaranReceiptSyncStatus?> DispatchSpecificAsync(
+    public Task<RahkaranReceiptSyncStatus?> DispatchSpecificAsync(
         long outboxId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ClaimAndDispatchAsync(outboxId, allowRetryNeedsReview: false, cancellationToken);
+
+    public Task<RahkaranReceiptSyncStatus?> RetryAndDispatchAsync(
+        long outboxId,
+        CancellationToken cancellationToken = default) =>
+        ClaimAndDispatchAsync(outboxId, allowRetryNeedsReview: true, cancellationToken);
+
+    private async Task<RahkaranReceiptSyncStatus?> ClaimAndDispatchAsync(
+        long outboxId,
+        bool allowRetryNeedsReview,
+        CancellationToken cancellationToken)
     {
         if (outboxId <= 0)
             throw new ArgumentOutOfRangeException(nameof(outboxId));
@@ -54,16 +65,22 @@ public sealed class RahkaranReceiptOutboxWorker(
             var db = scope.ServiceProvider.GetRequiredService<CakeOrdersDbContext>();
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-            var candidate = await db.RahkaranReceiptOutbox
-                .FromSqlInterpolated($@"SELECT * FROM [RahkaranReceiptOutbox] WITH (UPDLOCK, READPAST, ROWLOCK)
-                                        WHERE [Id] = {outboxId} AND [Status] = {(int)RahkaranReceiptSyncStatus.Pending}")
-                .SingleOrDefaultAsync(cancellationToken);
+            var candidate = allowRetryNeedsReview
+                ? await db.RahkaranReceiptOutbox
+                    .FromSqlInterpolated($@"SELECT * FROM [RahkaranReceiptOutbox] WITH (UPDLOCK, READPAST, ROWLOCK)
+                                            WHERE [Id] = {outboxId} AND [Status] IN ({(int)RahkaranReceiptSyncStatus.Pending}, {(int)RahkaranReceiptSyncStatus.NeedsReview})")
+                    .SingleOrDefaultAsync(cancellationToken)
+                : await db.RahkaranReceiptOutbox
+                    .FromSqlInterpolated($@"SELECT * FROM [RahkaranReceiptOutbox] WITH (UPDLOCK, READPAST, ROWLOCK)
+                                            WHERE [Id] = {outboxId} AND [Status] = {(int)RahkaranReceiptSyncStatus.Pending}")
+                    .SingleOrDefaultAsync(cancellationToken);
 
             if (candidate is null)
                 return null;
 
             candidate.Status = RahkaranReceiptSyncStatus.Processing;
             candidate.ProcessingStartedAtUtc = DateTime.UtcNow;
+            candidate.LastError = null;
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

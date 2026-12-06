@@ -90,6 +90,10 @@
                         <th>شناسه رسید راهکاران</th>
                         <th>شماره رسید</th>
                         <th>توضیحات خطا</th>
+                        @if (User.IsInRole("Admin"))
+                        {
+                            <th>عملیات</th>
+                        }
                     </tr>
                 </thead>
                 <tbody>
@@ -103,6 +107,35 @@
                             <td>@(receipt.RemoteReceiptId ?? "—")</td>
                             <td>@(receipt.RemoteReceiptNumber ?? "—")</td>
                             <td>@(receipt.LastError ?? "—")</td>
+                            @if (User.IsInRole("Admin"))
+                            {
+                                <td>
+                                    @if (receipt.Status == RahkaranReceiptSyncStatus.Pending)
+                                    {
+                                        <form asp-controller="RahkaranReceipts" asp-action="Dispatch" method="post"
+                                              onsubmit="return confirm('این رسید به‌صورت واقعی در راهکاران ثبت خواهد شد. ادامه می‌دهید؟');">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@receipt.Id" />
+                                            <input type="hidden" name="returnOrderId" value="@Model.Id" />
+                                            <button type="submit" class="btn btn-primary btn-sm">ارسال به راهکاران</button>
+                                        </form>
+                                    }
+                                    else if (receipt.Status == RahkaranReceiptSyncStatus.NeedsReview)
+                                    {
+                                        <form asp-controller="RahkaranReceipts" asp-action="Retry" method="post"
+                                              onsubmit="return confirm('آیا مطمئن هستید این رسید قبلاً در راهکاران ثبت نشده و می‌خواهید دوباره ارسال شود؟');">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@receipt.Id" />
+                                            <input type="hidden" name="returnOrderId" value="@Model.Id" />
+                                            <button type="submit" class="btn btn-primary btn-sm">ارسال مجدد</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                </td>
+                            }
                         </tr>
                     }
                 </tbody>
