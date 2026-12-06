@@ -2,17 +2,22 @@ using System.Data;
 using System.Security.Claims;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
+using CakeOrders.Infrastructure.Rahkaran;
 using CakeOrders.Web.ViewModels.Orders;
 using CakeOrders.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CakeOrders.Web.Controllers;
 
 [Authorize(Roles = "Admin,User")]
-public sealed class OrderPaymentsController(CakeOrdersDbContext db, IOrderProductionRoutingService productionRouting) : Controller
+public sealed class OrderPaymentsController(
+    CakeOrdersDbContext db,
+    IOrderProductionRoutingService productionRouting,
+    IOptions<RahkaranOptions> rahkaranOptions) : Controller
 {
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -83,17 +88,46 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db, IOrderProduc
 
         productionRouting.MarkDeliveredIfSettled(order, userId, now);
 
-        // Every confirmed cash receipt (deposit or settlement) is sent to Rahkaran.
-        db.RahkaranReceiptOutbox.Add(new RahkaranReceiptOutbox
+        // In Retail mode, deposits are sent inside saveSalesOrder.
+        // Settlements only queue a FIN Treasury receipt when FIN settings and customer DLCode are configured.
+        var shouldQueueFinReceipt = !rahkaranOptions.Value.UseRetailSalesOrderApi;
+        if (!shouldQueueFinReceipt && purpose == PaymentPurpose.Settlement)
         {
-            OrderId = order.Id,
-            OrderCashPaymentId = cashPayment.Id,
-            Source = RahkaranReceiptSource.Cash,
-            Purpose = purpose,
-            Amount = amount,
-            Status = RahkaranReceiptSyncStatus.Pending,
-            CreatedAtUtc = now
-        });
+            var finConfigured = await db.RahkaranIntegrationSettings
+                .AsNoTracking()
+                .AnyAsync(x =>
+                    x.Id == 1 &&
+                    x.BranchId > 0 &&
+                    x.CashId > 0 &&
+                    x.SettlementCashAccountingOperationId > 0 &&
+                    x.SettlementCashFlowFactorId > 0,
+                    cancellationToken);
+
+            if (finConfigured && order.CustomerId.HasValue)
+            {
+                shouldQueueFinReceipt = await db.Customers
+                    .AsNoTracking()
+                    .AnyAsync(x =>
+                        x.Id == order.CustomerId.Value &&
+                        x.RahkaranDLCode != null &&
+                        x.RahkaranDLCode != "",
+                        cancellationToken);
+            }
+        }
+
+        if (shouldQueueFinReceipt)
+        {
+            db.RahkaranReceiptOutbox.Add(new RahkaranReceiptOutbox
+            {
+                OrderId = order.Id,
+                OrderCashPaymentId = cashPayment.Id,
+                Source = RahkaranReceiptSource.Cash,
+                Purpose = purpose,
+                Amount = amount,
+                Status = RahkaranReceiptSyncStatus.Pending,
+                CreatedAtUtc = now
+            });
+        }
 
         if (order.Status is OrderStatus.PendingReview or OrderStatus.Confirmed &&
             ((order.RequestedDepositAmount > 0 && order.DepositAmount >= order.RequestedDepositAmount) ||

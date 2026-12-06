@@ -3,18 +3,23 @@ using System.Data;
 using System.Security.Claims;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
+using CakeOrders.Infrastructure.Rahkaran;
 using CakeOrders.Web.Authentication;
 using CakeOrders.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CakeOrders.Web.Controllers;
 
 [ApiController]
 [Route("api/bridge")]
 [Authorize(Policy = BridgeAuthenticationDefaults.Policy)]
-public sealed class BridgeController(CakeOrdersDbContext db, IOrderProductionRoutingService productionRouting) : ControllerBase
+public sealed class BridgeController(
+    CakeOrdersDbContext db,
+    IOrderProductionRoutingService productionRouting,
+    IOptions<RahkaranOptions> rahkaranOptions) : ControllerBase
 {
     [HttpGet("terminals/current")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -337,16 +342,45 @@ public sealed class BridgeController(CakeOrdersDbContext db, IOrderProductionRou
                 productionRouting.MarkDeliveredIfSettled(
                     payment.Order, null, DateTime.UtcNow);
 
-                db.RahkaranReceiptOutbox.Add(new RahkaranReceiptOutbox
+                var shouldQueueFinReceipt = !rahkaranOptions.Value.UseRetailSalesOrderApi;
+                if (!shouldQueueFinReceipt && payment.Purpose == PaymentPurpose.Settlement)
                 {
-                    OrderId = payment.OrderId,
-                    PaymentTransactionId = payment.Id,
-                    Source = RahkaranReceiptSource.PointOfSale,
-                    Purpose = payment.Purpose,
-                    Amount = payment.Amount,
-                    Status = RahkaranReceiptSyncStatus.Pending,
-                    CreatedAtUtc = DateTime.UtcNow
-                });
+                    var finConfigured = await db.RahkaranIntegrationSettings
+                        .AsNoTracking()
+                        .AnyAsync(x =>
+                            x.Id == 1 &&
+                            x.BranchId > 0 &&
+                            x.CashId > 0 &&
+                            x.SettlementPosBankAccountId > 0 &&
+                            x.SettlementPosAccountingOperationId > 0 &&
+                            x.SettlementPosCashFlowFactorId > 0,
+                            cancellationToken);
+
+                    if (finConfigured && payment.Order.CustomerId.HasValue)
+                    {
+                        shouldQueueFinReceipt = await db.Customers
+                            .AsNoTracking()
+                            .AnyAsync(x =>
+                                x.Id == payment.Order.CustomerId.Value &&
+                                x.RahkaranDLCode != null &&
+                                x.RahkaranDLCode != "",
+                                cancellationToken);
+                    }
+                }
+
+                if (shouldQueueFinReceipt)
+                {
+                    db.RahkaranReceiptOutbox.Add(new RahkaranReceiptOutbox
+                    {
+                        OrderId = payment.OrderId,
+                        PaymentTransactionId = payment.Id,
+                        Source = RahkaranReceiptSource.PointOfSale,
+                        Purpose = payment.Purpose,
+                        Amount = payment.Amount,
+                        Status = RahkaranReceiptSyncStatus.Pending,
+                        CreatedAtUtc = DateTime.UtcNow
+                    });
+                }
 
                 if (payment.Order.Status is OrderStatus.PendingReview or OrderStatus.Confirmed &&
                     ((payment.Order.RequestedDepositAmount > 0 &&

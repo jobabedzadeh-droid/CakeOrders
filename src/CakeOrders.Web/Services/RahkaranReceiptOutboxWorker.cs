@@ -125,6 +125,7 @@ public sealed class RahkaranReceiptOutboxWorker(
         var db = scope.ServiceProvider.GetRequiredService<CakeOrdersDbContext>();
         var cashClient = scope.ServiceProvider.GetRequiredService<IRahkaranReceiptClient>();
         var posClient = scope.ServiceProvider.GetRequiredService<IRahkaranDepositReceiptClient>();
+        var masterData = scope.ServiceProvider.GetRequiredService<IRahkaranMasterDataClient>();
 
         var entry = await db.RahkaranReceiptOutbox
             .Include(x => x.Order)
@@ -150,8 +151,67 @@ public sealed class RahkaranReceiptOutboxWorker(
                 customerId <= 0)
                 throw new InvalidOperationException("شناسه مشتری راهکاران در پرونده مشتری ثبت نشده است؛ ابتدا همگام‌سازی اطلاعات مشتریان را اجرا کنید.");
 
+            if (_options.UseRetailSalesOrderApi &&
+                entry.Purpose == PaymentPurpose.Deposit &&
+                !string.IsNullOrWhiteSpace(order.RahkaranSalesRequestId))
+            {
+                entry.Status = RahkaranReceiptSyncStatus.Succeeded;
+                entry.RemoteReceiptId = order.RahkaranSalesRequestId;
+                entry.CompletedAtUtc = DateTime.UtcNow;
+                entry.ProcessingStartedAtUtc = null;
+                entry.LastError = null;
+                await db.SaveChangesAsync(ct);
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(customer.RahkaranDLCode))
-                throw new InvalidOperationException("کد تفصیلی مشتری در پایگاه داده CakeOrders موجود نیست؛ همگام‌سازی جزئیات مشتری را اجرا و کد تفصیلی را بررسی کنید.");
+            {
+                RahkaranCustomerDto? matchedRemote = null;
+                try
+                {
+                    var remoteDetails = await masterData.GetCustomerChangesAsync(
+                        new DateTimeOffset(1900, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                        DateTimeOffset.UtcNow,
+                        customerId,
+                        1,
+                        100,
+                        ct);
+                    matchedRemote = remoteDetails.FirstOrDefault(x => x.Id == customerId && !string.IsNullOrWhiteSpace(x.DLCode))
+                        ?? remoteDetails.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.DLCode));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogDebug(ex, "GetCustomerChangesAsync fallback skipped while resolving DLCode for customer {CustomerId}.", customerId);
+                }
+
+                if (matchedRemote is null)
+                {
+                    try
+                    {
+                        var allCustomers = await masterData.GetCustomersAsync(ct);
+                        matchedRemote = allCustomers.FirstOrDefault(x => x.Id == customerId && !string.IsNullOrWhiteSpace(x.DLCode));
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogDebug(ex, "GetCustomersAsync fallback skipped while resolving DLCode for customer {CustomerId}.", customerId);
+                    }
+                }
+
+                if (matchedRemote is not null && !string.IsNullOrWhiteSpace(matchedRemote.DLCode))
+                {
+                    customer.RahkaranDLCode = matchedRemote.DLCode.Trim();
+                    customer.LastRahkaranSyncAtUtc = DateTime.UtcNow;
+                    customer.UpdatedAtUtc = DateTime.UtcNow;
+                    await db.SaveChangesAsync(ct);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(customer.RahkaranDLCode))
+            {
+                throw new InvalidOperationException(_options.UseRetailSalesOrderApi
+                    ? "مشتری در حالت Retail فاقد کد تفصیلی مالی (DLCode) در راهکاران است؛ ثبت رسید جداگانه در خزانه‌داری نیاز به کد تفصیلی مشتری و تکمیل تنظیمات خزانه‌داری دارد."
+                    : "کد تفصیلی مشتری در پایگاه داده CakeOrders و پاسخ راهکاران موجود نیست؛ کد تفصیلی را در پروفایل مشتری راهکاران بررسی کنید.");
+            }
 
             order.RahkaranCustomerId = customerId.ToString(CultureInfo.InvariantCulture);
 

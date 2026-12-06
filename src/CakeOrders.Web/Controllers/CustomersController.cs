@@ -1042,6 +1042,14 @@ public sealed class CustomersController(
             var remote = details.FirstOrDefault(x => x.Id == remoteCustomerId)
                 ?? details.FirstOrDefault();
 
+            if (remote is null || string.IsNullOrWhiteSpace(remote.DLCode))
+            {
+                var allCustomers = await rahkaran.GetCustomersAsync(cancellationToken);
+                var fromList = allCustomers.FirstOrDefault(x => x.Id == remoteCustomerId);
+                if (fromList is not null && (remote is null || !string.IsNullOrWhiteSpace(fromList.DLCode)))
+                    remote = fromList;
+            }
+
             if (remote is null && _options.UseRetailSalesOrderApi)
             {
                 var query = !string.IsNullOrWhiteSpace(customer.Phone)
