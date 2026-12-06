@@ -6,7 +6,7 @@
 - پس از لاگین RSA (`AuthenticationService.svc/session` و `login` و بررسی `GetAllCashes`)، در صورت تنظیم `Rahkaran:MachineName` (پیش‌فرض `IT-ADMIN`) متد `POST /Services/Retail/RetailAuthenticationService.svc/CashierLogin` فراخوانی می‌شود تا نشست صندوق فعال شود. خطاهای هدر `ERROR_MESSAGE` (Base64 UTF-8) نیز رمزگشایی می‌شوند.
 - در حالت پیش‌فرض (`Rahkaran:UseRetailSalesOrderApi=true`)، به جای سرویس قدیمی SLS، سرویس یکپارچه خرده‌فروشی `POST /Retail/Api/RetailDocuments/SalesOrderService.svc/saveSalesOrder` صدا زده می‌شود که همزمان سفارش کیک، سیاست پیش‌دریافت ۴۷ (`50%`) و رسیدهای بیعانه (`Cash` / `EReceipt`) را ثبت می‌کند.
 - در حالت `Rahkaran:UseRetailSalesOrderApi=false`، مسیر قدیمی `PlaceSaleRequestInPendingState` همچنان قابل استفاده است و قبل از ارسال منتظر تکمیل رسیدهای بیعانه در `RahkaranReceiptOutbox` می‌ماند.
-- مشتریان سامانه در جدول داخلی `Customers` نگهداری و با راهکاران همگام‌سازی می‌شوند (`Customers/SyncFromRahkaran` و صفحه مدیریت مشتریان `/Customers`). در حالت Retail در صورت فعال بودن `Rahkaran:RetailAutoCreateCustomer` و نداشتن تطبیق چندگانه، ایجاد خودکار مشتری نیز از طریق `Services/Retail/CustomerService.svc/SaveCustomer` پشتیبانی می‌شود.
+- مشتریان سامانه در جدول داخلی `Customers` نگهداری و با راهکاران همگام‌سازی می‌شوند (`Customers/SyncFromRahkaran` و صفحه مدیریت مشتریان `/Customers`). در حالت Retail در صورت فعال بودن `Rahkaran:RetailAutoCreateCustomer` و نداشتن تطبیق چندگانه، ایجاد خودکار مشتری نیز از طریق `Retail/Api/Structure/CustomerService.svc/Customer` پشتیبانی می‌شود.
 - شناسه‌های واقعی آزمایش‌شده روی `padidehcnf.rahkaran.ir` (انبار ۵، حوزه فروش ۴، الگوی سند ۴، نوع سند ۲، سیاست تسویه ۲، سیاست پیش‌دریافت ۴۷ با ۵۰٪):
   - `484` (کد `600048` — کیک خامه ای سفید، واحد `2`)
   - `522` (کد `600086` — کیک سفارشی خامه ای، واحد `2`)

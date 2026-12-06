@@ -43,8 +43,8 @@ public sealed class RahkaranRetailSalesOrderClient(
     private const string CalculateAmountEndpoint = "Retail/Api/RetailDocuments/SalesOrderService.svc/CalculateAmount";
     private const string SaveSalesOrderEndpoint = "Retail/Api/RetailDocuments/SalesOrderService.svc/saveSalesOrder";
     private const string EPaymentBankAccountsEndpoint = "Services/Retail/RetailShopService.svc/GetEPaymentBankAccounts";
-    private const string RetailGetCustomerEndpoint = "Services/Retail/CustomerService.svc/GetCustomer";
-    private const string RetailSaveCustomerEndpoint = "Services/Retail/CustomerService.svc/SaveCustomer";
+    private const string RetailGetCustomerEndpoint = "Retail/Api/Structure/CustomerService.svc/Customer";
+    private const string RetailSaveCustomerEndpoint = "Retail/Api/Structure/CustomerService.svc/Customer";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -157,13 +157,18 @@ public sealed class RahkaranRetailSalesOrderClient(
             session.Invalidate();
         }
 
+        var fallbackBody = body.TrimStart().StartsWith('<')
+            ? $"سرویس مشتری راهکاران خطای HTTP {(int)response.StatusCode} برگرداند."
+            : body;
+
         if (!response.IsSuccessStatusCode || parsed?.Metadata?.IsSuccessfull == false)
         {
             return new RahkaranRetailCustomerResult(
                 false,
                 null,
                 null,
-                headerError ?? metadataError ?? body,
+                null,
+                headerError ?? metadataError ?? fallbackBody,
                 (int)response.StatusCode);
         }
 
@@ -173,14 +178,16 @@ public sealed class RahkaranRetailSalesOrderClient(
             return new RahkaranRetailCustomerResult(
                 false,
                 null,
+                null,
                 parsed?.Result?.Mobile,
-                headerError ?? metadataError ?? ("پاسخ SaveCustomer فاقد شناسه معتبر مشتری بود: " + body),
+                headerError ?? metadataError ?? ("پاسخ SaveCustomer فاقد شناسه معتبر مشتری بود: " + fallbackBody),
                 (int)response.StatusCode);
         }
 
         return new RahkaranRetailCustomerResult(
             true,
             customerId,
+            parsed?.Result?.PartyId,
             parsed?.Result?.Mobile,
             null,
             (int)response.StatusCode);
@@ -447,6 +454,7 @@ internal sealed class RahkaranRetailDocumentResult
 public sealed record RahkaranRetailCustomerResult(
     bool Succeeded,
     long? CustomerId,
+    long? PartyId,
     string? Mobile,
     string? Error,
     int HttpStatusCode);
@@ -468,6 +476,8 @@ public sealed class RahkaranRetailCustomerDto
 {
     [JsonPropertyName("Id"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public long Id { get; init; }
+    [JsonPropertyName("partyId"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long? PartyId { get; init; }
     [JsonPropertyName("customerName")] public string? CustomerName { get; init; }
     [JsonPropertyName("firstName")] public string? FirstName { get; init; }
     [JsonPropertyName("lastName")] public string? LastName { get; init; }

@@ -956,6 +956,8 @@ public sealed class CustomersController(
             }
 
             customer.RahkaranCustomerId = retailCreated.CustomerId.Value.ToString(CultureInfo.InvariantCulture);
+            if (retailCreated.PartyId is > 0)
+                customer.RahkaranPartyId = retailCreated.PartyId;
             customer.RahkaranRawDataJson = null;
             customer.UpdatedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(cancellationToken);
