@@ -13,6 +13,7 @@ public sealed class RahkaranReceiptOutboxRowViewModel
     public long Id { get; init; }
     public long OrderId { get; init; }
     public string OrderNumber { get; init; } = "";
+    public string LocalDocumentNumber { get; init; } = "";
     public string? CustomerName { get; init; }
     public string? CustomerPhone { get; init; }
     public RahkaranReceiptSource Source { get; init; }

@@ -16,19 +16,44 @@ public sealed class RahkaranReceiptsController(
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        var items = await db.RahkaranReceiptOutbox
+        var rawItems = await db.RahkaranReceiptOutbox
             .AsNoTracking()
             .Include(x => x.Order)
             .OrderByDescending(x => x.CreatedAtUtc)
             .ThenByDescending(x => x.Id)
             .Take(100)
+            .Select(x => new
+            {
+                x.Id,
+                x.OrderId,
+                OrderNumber = x.Order.OrderNumber,
+                x.OrderCashPaymentId,
+                x.PaymentTransactionId,
+                x.Order.CustomerName,
+                x.Order.CustomerPhone,
+                x.Source,
+                x.Purpose,
+                x.Status,
+                x.Amount,
+                x.CreatedAtUtc,
+                x.RemoteReceiptNumber,
+                x.LastError
+            })
+            .ToListAsync(cancellationToken);
+
+        var items = rawItems
             .Select(x => new RahkaranReceiptOutboxRowViewModel
             {
                 Id = x.Id,
                 OrderId = x.OrderId,
-                OrderNumber = x.Order.OrderNumber,
-                CustomerName = x.Order.CustomerName,
-                CustomerPhone = x.Order.CustomerPhone,
+                OrderNumber = x.OrderNumber,
+                LocalDocumentNumber = RahkaranReceiptOutboxWorker.BuildDocumentNumber(
+                    x.OrderNumber,
+                    x.OrderCashPaymentId,
+                    x.PaymentTransactionId,
+                    x.Id),
+                CustomerName = x.CustomerName,
+                CustomerPhone = x.CustomerPhone,
                 Source = x.Source,
                 Purpose = x.Purpose,
                 Status = x.Status,
@@ -37,7 +62,7 @@ public sealed class RahkaranReceiptsController(
                 RemoteReceiptNumber = x.RemoteReceiptNumber,
                 LastError = x.LastError
             })
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         return View(new RahkaranReceiptOutboxListViewModel { Items = items });
     }
@@ -50,7 +75,6 @@ public sealed class RahkaranReceiptsController(
             return BadRequest();
 
         var status = await receiptWorker.DispatchSpecificAsync(id, cancellationToken);
-
         if (status is null)
         {
             TempData["Error"] = "این رسید دیگر در وضعیت «در انتظار ارسال» نیست یا قبلاً توسط پردازش دیگری دریافت شده است.";
@@ -72,18 +96,26 @@ public sealed class RahkaranReceiptsController(
         if (id <= 0)
             return BadRequest();
 
-        var status = await receiptWorker.RetryAndDispatchAsync(id, cancellationToken);
-
-        if (status is null)
+        var outcome = await receiptWorker.RetryWithVerificationAsync(id, cancellationToken);
+        if (outcome is null)
         {
             TempData["Error"] = "این رسید در وضعیت «در انتظار ارسال» یا «نیازمند بررسی» نیست.";
             return RedirectBack(returnOrderId);
         }
 
-        if (status == RahkaranReceiptSyncStatus.Succeeded)
-            TempData["Success"] = "رسید انتخاب‌شده با موفقیت به راهکاران ارسال و ثبت شد.";
+        if (outcome.AlreadyRegisteredInRahkaran)
+        {
+            TempData["Success"] = $"شماره رسید ({outcome.DocumentNumber}) قبلاً در راهکاران ثبت شده بود؛ از ارسال تکراری جلوگیری شد و وضعیت به «ثبت‌شده» تغییر یافت.";
+        }
+        else if (outcome.Status == RahkaranReceiptSyncStatus.Succeeded)
+        {
+            TempData["Success"] = $"شماره رسید ({outcome.DocumentNumber}) بررسی شد (قبلاً ثبت نشده بود) و با موفقیت در راهکاران ثبت شد.";
+        }
         else
-            TempData["Error"] = "ارسال مجدد رسید ناموفق بود. جزئیات خطا در ردیف رسید ثبت شده است.";
+        {
+            TempData["Error"] = outcome.ErrorMessage
+                ?? "ارسال مجدد رسید ناموفق بود. جزئیات خطا در ردیف رسید ثبت شده است.";
+        }
 
         return RedirectBack(returnOrderId);
     }

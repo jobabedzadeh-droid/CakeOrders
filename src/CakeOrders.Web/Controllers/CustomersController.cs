@@ -368,6 +368,58 @@ public sealed class CustomersController(
         return RedirectToAction(nameof(Index));
     }
 
+
+    [HttpPost]
+    [Authorize(Roles = "Admin")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> PushUnlinkedToRahkaran(CancellationToken cancellationToken = default)
+    {
+        var unlinked = await db.Customers
+            .Where(x => x.IsActive && (x.RahkaranCustomerId == null || x.RahkaranCustomerId == ""))
+            .OrderBy(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        if (unlinked.Count == 0)
+        {
+            TempData["Success"] = "همه مشتریان فعال در حال حاضر به راهکاران متصل هستند.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var succeeded = 0;
+        var failed = 0;
+        string? firstError = null;
+
+        foreach (var customer in unlinked)
+        {
+            var err = await EnsureRahkaranCustomerAsync(customer, cancellationToken);
+            if (err is null)
+            {
+                succeeded++;
+            }
+            else
+            {
+                failed++;
+                firstError ??= $"«{customer.FullName}»: {err}";
+            }
+        }
+
+        if (succeeded > 0 && failed == 0)
+        {
+            TempData["Success"] = $"اطلاعات {succeeded} مشتری متصل‌نشده با موفقیت به راهکاران ارسال و متصل شد.";
+        }
+        else if (succeeded > 0)
+        {
+            TempData["Success"] = $"{succeeded} مشتری با موفقیت به راهکاران ارسال و متصل شد.";
+            TempData["Error"] = $"ارسال {failed} مشتری ناموفق بود. اولین خطا: {firstError}";
+        }
+        else
+        {
+            TempData["Error"] = $"ارسال {failed} مشتری به راهکاران ناموفق بود. اولین خطا: {firstError}";
+        }
+
+        return RedirectToAction(nameof(Index));
+    }
+
     [HttpPost]
     [Authorize(Roles = "Admin")]
     [ValidateAntiForgeryToken]

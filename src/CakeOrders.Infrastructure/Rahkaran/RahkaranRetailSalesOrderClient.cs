@@ -34,6 +34,9 @@ public interface IRahkaranRetailSalesOrderClient
     Task<RahkaranRetailCustomerResult> SaveCustomerAsync(
         RahkaranRetailCustomerRequest request,
         CancellationToken cancellationToken);
+    Task<RahkaranRetailSalesOrderProjectionResult> GetSalesOrderAsync(
+        long salesOrderId,
+        CancellationToken cancellationToken);
 }
 
 public sealed class RahkaranRetailSalesOrderClient(
@@ -42,6 +45,7 @@ public sealed class RahkaranRetailSalesOrderClient(
 {
     private const string CalculateAmountEndpoint = "Retail/Api/RetailDocuments/SalesOrderService.svc/CalculateAmount";
     private const string SaveSalesOrderEndpoint = "Retail/Api/RetailDocuments/SalesOrderService.svc/saveSalesOrder";
+    private const string GetSalesOrderEndpoint = "Retail/Api/RetailDocuments/SalesOrderService.svc/GetSalesOrder";
     private const string EPaymentBankAccountsEndpoint = "Services/Retail/RetailShopService.svc/GetEPaymentBankAccounts";
     private const string RetailGetCustomerEndpoint = "Retail/Api/Structure/CustomerService.svc/Customer";
     private const string RetailSaveCustomerEndpoint = "Retail/Api/Structure/CustomerService.svc/Customer";
@@ -191,6 +195,53 @@ public sealed class RahkaranRetailSalesOrderClient(
             parsed?.Result?.Mobile,
             null,
             (int)response.StatusCode);
+    }
+
+    public async Task<RahkaranRetailSalesOrderProjectionResult> GetSalesOrderAsync(
+        long salesOrderId,
+        CancellationToken cancellationToken)
+    {
+        if (salesOrderId <= 0)
+            return new RahkaranRetailSalesOrderProjectionResult(false, null, "شناسه سفارش فروش راهکاران معتبر نیست.");
+
+        await session.EnsureCashierSessionAsync(cancellationToken);
+        var url = $"{GetSalesOrderEndpoint}?salesOrderId={salesOrderId}";
+        using var response = await httpClient.GetAsync(url, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        var headerError = RahkaranAuthenticationSession.ExtractHeaderErrorSummary(response.Headers);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            session.Invalidate();
+
+        RahkaranRetailSalesOrderProjectionResponse? parsed = null;
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            try
+            {
+                parsed = JsonSerializer.Deserialize<RahkaranRetailSalesOrderProjectionResponse>(body, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                parsed = null;
+            }
+        }
+
+        var metadataError = parsed?.Metadata?.ErrorMessage;
+        if (!string.IsNullOrWhiteSpace(metadataError) &&
+            (metadataError.Contains("صندوق برای مدتی بدون استفاده مانده است", StringComparison.Ordinal) ||
+             metadataError.Contains("دوباره وارد سیستم شوید", StringComparison.Ordinal)))
+        {
+            session.Invalidate();
+        }
+
+        if (!response.IsSuccessStatusCode || parsed?.Metadata?.IsSuccessfull == false || parsed?.Result is null)
+        {
+            return new RahkaranRetailSalesOrderProjectionResult(
+                false,
+                null,
+                headerError ?? metadataError ?? $"استعلام سفارش فروش از راهکاران ناموفق بود (HTTP {(int)response.StatusCode}).");
+        }
+
+        return new RahkaranRetailSalesOrderProjectionResult(true, parsed.Result, null);
     }
 
     private async Task<RahkaranRetailSalesOrderResult> ParseResponseAsync(
@@ -490,4 +541,36 @@ internal sealed class RahkaranRetailCustomerSaveResponse
 {
     [JsonPropertyName("metadata")] public RahkaranRetailMetadata? Metadata { get; init; }
     [JsonPropertyName("result")] public RahkaranRetailCustomerDto? Result { get; init; }
+}
+
+public sealed record RahkaranRetailSalesOrderProjectionResult(
+    bool Succeeded,
+    RahkaranRetailSalesOrderProjectionDto? Order,
+    string? Error);
+
+public sealed class RahkaranRetailSalesOrderProjectionDto
+{
+    [JsonPropertyName("customerId"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long? CustomerId { get; init; }
+    [JsonPropertyName("customerSettlementId"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long? CustomerSettlementId { get; init; }
+    [JsonPropertyName("status"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public int? Status { get; init; }
+    [JsonPropertyName("payments")] public IReadOnlyList<RahkaranRetailSettlementDto>? Payments { get; init; }
+    [JsonPropertyName("receipts")] public IReadOnlyList<RahkaranRetailSettlementDto>? Receipts { get; init; }
+}
+
+public sealed class RahkaranRetailSettlementDto
+{
+    [JsonPropertyName("amount"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public decimal Amount { get; init; }
+    [JsonPropertyName("description")] public string? Description { get; init; }
+    [JsonPropertyName("settlementMethodTitle")] public string? SettlementMethodTitle { get; init; }
+    [JsonPropertyName("settlementNature")] public string? SettlementNature { get; init; }
+}
+
+internal sealed class RahkaranRetailSalesOrderProjectionResponse
+{
+    [JsonPropertyName("metadata")] public RahkaranRetailMetadata? Metadata { get; init; }
+    [JsonPropertyName("result")] public RahkaranRetailSalesOrderProjectionDto? Result { get; init; }
 }

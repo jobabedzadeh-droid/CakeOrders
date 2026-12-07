@@ -1,6 +1,9 @@
-﻿@model CakeOrders.Web.ViewModels.Dashboard.DashboardViewModel
+@model CakeOrders.Web.ViewModels.Dashboard.DashboardViewModel
 @using CakeOrders.Domain.Entities
 @using CakeOrders.Web.Helpers
+@{
+    var currentAction = ViewContext.RouteData.Values["action"]?.ToString() ?? "Index";
+}
 
 <div class="dashboard-metrics">
     <article class="metric">
@@ -8,31 +11,26 @@
         <strong>@Model.TotalOrders.ToString("N0")</strong>
         <small>تمام سفارش‌های ثبت‌شده</small>
     </article>
-
     <article class="metric">
         <span>در انتظار بررسی</span>
         <strong>@Model.PendingOrders.ToString("N0")</strong>
         <small>نیازمند بررسی و تعیین تکلیف</small>
     </article>
-
     <article class="metric">
         <span>در حال تولید</span>
         <strong>@Model.InProductionOrders.ToString("N0")</strong>
         <small>سفارش‌های واردشده به تولید</small>
     </article>
-
     <article class="metric">
         <span>آماده تحویل</span>
         <strong>@Model.ReadyForDeliveryOrders.ToString("N0")</strong>
         <small>منتظر تحویل به مشتری</small>
     </article>
-
     <article class="metric">
         <span>تحویل‌شده</span>
         <strong>@Model.DeliveredOrders.ToString("N0")</strong>
         <small>سفارش‌های تکمیل‌شده</small>
     </article>
-
     <article class="metric">
         <span>تحویل امروز</span>
         <strong>@Model.TodayDeliveries.ToString("N0")</strong>
@@ -40,39 +38,110 @@
     </article>
 </div>
 
-<section class="dashboard-financial">
-    <div class="dashboard-section-heading">
-        <div>
-            <h2>خلاصه مالی سفارش‌ها</h2>
-            <p>مبالغ سفارش‌های لغو یا ردنشده</p>
+@if (Model.CanViewFinancialSummary && User.IsInRole("Admin"))
+{
+    <section class="dashboard-financial">
+        <div class="dashboard-section-heading">
+            <div>
+                <h2>خلاصه مالی سفارش‌ها</h2>
+                <p>مبالغ سفارش‌های لغو یا ردنشده</p>
+            </div>
         </div>
-    </div>
-
-    <div class="financial-grid">
-        <div class="financial-item">
-            <span>مجموع فروش</span>
-            <strong>@Model.TotalSales.ToString("N0") <small>تومان</small></strong>
+        <div class="financial-grid">
+            <div class="financial-item">
+                <span>مجموع فروش</span>
+                <strong>@Model.TotalSales.ToString("N0") <small>تومان</small></strong>
+            </div>
+            <div class="financial-item">
+                <span>مجموع بیعانه دریافتی</span>
+                <strong>@Model.TotalDeposits.ToString("N0") <small>تومان</small></strong>
+            </div>
+            <div class="financial-item">
+                <span>مانده قابل دریافت</span>
+                <strong>@Model.RemainingPayments.ToString("N0") <small>تومان</small></strong>
+            </div>
         </div>
-
-        <div class="financial-item">
-            <span>مجموع بیعانه دریافتی</span>
-            <strong>@Model.TotalDeposits.ToString("N0") <small>تومان</small></strong>
-        </div>
-
-        <div class="financial-item">
-            <span>مانده قابل دریافت</span>
-            <strong>@Model.RemainingPayments.ToString("N0") <small>تومان</small></strong>
-        </div>
-    </div>
-</section>
+    </section>
+}
 
 <section class="dashboard-delivery">
     <div class="dashboard-section-heading">
         <div>
             <h2>برنامه تحویل</h2>
-            <p>سفارش‌های دارای موعد تحویل در هفت روز آینده</p>
+            <p>
+                سفارش‌های دارای موعد تحویل در هفت روز آینده:
+                <strong class="text-primary">@Model.UpcomingDeliveries.ToString("N0") سفارش</strong>
+            </p>
         </div>
-        <strong>@Model.UpcomingDeliveries.ToString("N0") سفارش</strong>
+        <form method="get" asp-action="@currentAction" class="delivery-picker-bar" id="deliveryScheduleForm">
+            <div class="form-field delivery-picker-field">
+                <label for="deliveryScheduleDateDisplay">تاریخ تحویل (شمسی)</label>
+                <div class="delivery-picker-inputs">
+                    <input type="text"
+                           id="deliveryScheduleDateDisplay"
+                           class="jalali-date"
+                           value="@Model.DeliverySchedule.PersianDateText"
+                           placeholder="انتخاب تاریخ شمسی"
+                           autocomplete="off" />
+                    <input type="hidden"
+                           id="deliveryScheduleDateHidden"
+                           name="deliveryDate"
+                           value="@Model.DeliverySchedule.IsoDate" />
+                    <button type="submit" class="btn btn-light btn-sm">نمایش</button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <div class="delivery-schedule-wrap">
+        <div class="delivery-schedule-header">
+            <h3 id="deliveryScheduleTitle">@Model.DeliverySchedule.Title</h3>
+            <span class="status" id="deliveryScheduleTotalBadge">
+                جمع روز: @PersianDateTime.ToPersianDigits(Model.DeliverySchedule.TotalDayOrders.ToString()) سفارش
+            </span>
+        </div>
+
+        <div class="table-scroll">
+            <table class="schedule-table" id="deliveryScheduleTable">
+                <thead>
+                    <tr>
+                        <th>ساعت</th>
+                        @foreach (var hourLabel in Model.DeliverySchedule.HourHeaders)
+                        {
+                            <th>@hourLabel</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody id="deliveryScheduleBody">
+                    @foreach (var row in Model.DeliverySchedule.Rows)
+                    {
+                        <tr>
+                            <th>@row.Title</th>
+                            @foreach (var count in row.Counts)
+                            {
+                                <td class="@(count > 0 ? "has-orders" : "")">
+                                    @PersianDateTime.ToPersianDigits(count.ToString())
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+                <tfoot id="deliveryScheduleFooter">
+                    <tr class="schedule-total-row">
+                        <th>جمع</th>
+                        @foreach (var total in Model.DeliverySchedule.ColumnTotals)
+                        {
+                            <td>@PersianDateTime.ToPersianDigits(total.ToString())</td>
+                        }
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        <small id="deliveryScheduleOtherNote"
+               class="text-muted delivery-other-note"
+               hidden="@(Model.DeliverySchedule.OtherHoursCount == 0)">
+            تعداد @PersianDateTime.ToPersianDigits(Model.DeliverySchedule.OtherHoursCount.ToString()) سفارش این روز خارج از بازه ۹:۰۰ تا ۰:۰۰ ثبت شده است.
+        </small>
     </div>
 </section>
 
@@ -80,19 +149,108 @@
     <div class="dashboard-section-heading">
         <div>
             <h2>آخرین سفارش‌ها</h2>
-            <p>هشت سفارش ثبت‌شده اخیر</p>
+            <p>
+                @(Model.HasRecentFilters
+                    ? $"{Model.RecentOrders.Count} سفارش مطابق فیلترهای انتخاب‌شده"
+                    : "هشت سفارش ثبت‌شده اخیر")
+            </p>
         </div>
         <a asp-controller="Orders" asp-action="Index">مشاهده همه سفارش‌ها</a>
     </div>
 
+    <form method="get" asp-action="@currentAction" class="dashboard-filter-form">
+        <input type="hidden" name="deliveryDate" id="recentFilterDeliveryDate" value="@Model.DeliverySchedule.IsoDate" />
+        <div class="form-grid">
+            <div class="form-field">
+                <label for="createdDateDisplay">تاریخ ثبت (شمسی)</label>
+                <input type="text"
+                       id="createdDateDisplay"
+                       class="jalali-date"
+                       value="@(Model.CreatedDate.HasValue ? PersianDateTime.FormatDate(Model.CreatedDate.Value) : "")"
+                       placeholder="انتخاب تاریخ ثبت"
+                       autocomplete="off" />
+                <input type="hidden" id="createdDate" name="createdDate" value="@Model.CreatedDate?.ToString("yyyy-MM-dd")" />
+            </div>
+            <div class="form-field">
+                <label for="recentCustomer">مشتری</label>
+                <input type="text"
+                       id="recentCustomer"
+                       name="customer"
+                       value="@Model.Customer"
+                       placeholder="نام، موبایل یا شماره سفارش" />
+            </div>
+            <div class="form-field">
+                <label for="recentCakeType">نوع کیک</label>
+                <select id="recentCakeType" name="cakeType">
+                    <option value="">همه انواع کیک</option>
+                    <option value="@((int)CakeType.Cream)" selected="@(Model.CakeTypeFilter == CakeType.Cream)">خامه‌ای</option>
+                    <option value="@((int)CakeType.SemiFondant)" selected="@(Model.CakeTypeFilter == CakeType.SemiFondant)">نیمه فوندانت</option>
+                    <option value="@((int)CakeType.FullFondant)" selected="@(Model.CakeTypeFilter == CakeType.FullFondant)">تمام فوندانت</option>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="deliveryFilterDateDisplay">زمان تحویل (شمسی)</label>
+                <input type="text"
+                       id="deliveryFilterDateDisplay"
+                       class="jalali-date"
+                       value="@(Model.DeliveryFilterDate.HasValue ? PersianDateTime.FormatDate(Model.DeliveryFilterDate.Value) : "")"
+                       placeholder="انتخاب تاریخ تحویل"
+                       autocomplete="off" />
+                <input type="hidden" id="deliveryFilterDate" name="deliveryFilterDate" value="@Model.DeliveryFilterDate?.ToString("yyyy-MM-dd")" />
+            </div>
+            <div class="form-field">
+                <label for="recentAmount">مبلغ نهایی</label>
+                <input type="number"
+                       id="recentAmount"
+                       name="amount"
+                       value="@Model.Amount"
+                       min="0"
+                       step="1000"
+                       placeholder="مبلغ دقیق سفارش" />
+            </div>
+            <div class="form-field">
+                <label for="recentStatus">وضعیت</label>
+                <select id="recentStatus" name="status">
+                    <option value="">همه وضعیت‌ها</option>
+                    @foreach (var item in Enum.GetValues<OrderStatus>())
+                    {
+                        <option value="@((int)item)" selected="@(Model.StatusFilter == item)">
+                            @(item switch
+                            {
+                                OrderStatus.PendingReview => "در انتظار بررسی",
+                                OrderStatus.Confirmed => "تأیید شده",
+                                OrderStatus.SentToWorkshop => "ارسال‌شده به کارگاه",
+                                OrderStatus.Rejected => "رد شده",
+                                OrderStatus.InProduction => "در حال تولید",
+                                OrderStatus.ReadyForDelivery => "آماده تحویل",
+                                OrderStatus.Delivered => "تحویل شده",
+                                OrderStatus.Cancelled => "لغو شده",
+                                _ => "نامشخص"
+                            })
+                        </option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div class="form-actions dashboard-filter-actions">
+            <button type="submit" class="btn btn-primary btn-sm">اعمال فیلتر</button>
+            <a asp-action="@currentAction"
+               asp-route-deliveryDate="@Model.DeliverySchedule.IsoDate"
+               class="btn btn-light btn-sm">پاک‌کردن فیلترها</a>
+        </div>
+    </form>
+
     @if (Model.RecentOrders.Count == 0)
     {
         <div class="empty-state">
-            <h2>هنوز سفارشی ثبت نشده است</h2>
-            <p>برای شروع، اولین سفارش را ثبت کنید.</p>
-            <a class="btn btn-primary"
-               asp-controller="Orders"
-               asp-action="Create">ثبت سفارش جدید</a>
+            <h2>@(Model.HasRecentFilters ? "سفارشی با این فیلترها پیدا نشد" : "هنوز سفارشی ثبت نشده است")</h2>
+            <p>@(Model.HasRecentFilters ? "فیلترهای انتخاب‌شده را تغییر دهید یا پاک کنید." : "برای شروع، اولین سفارش را ثبت کنید.")</p>
+            @if (!Model.HasRecentFilters)
+            {
+                <a class="btn btn-primary"
+                   asp-controller="Orders"
+                   asp-action="Create">ثبت سفارش جدید</a>
+            }
         </div>
     }
     else
@@ -102,6 +260,7 @@
                 <thead>
                     <tr>
                         <th>شماره سفارش</th>
+                        <th>تاریخ ثبت</th>
                         <th>نام مشتری</th>
                         <th>نوع کیک</th>
                         <th>زمان تحویل</th>
@@ -115,9 +274,13 @@
                     {
                         <tr>
                             <td><b>@order.OrderNumber</b></td>
+                            <td>@PersianDateTime.FormatDate(order.CreatedAtUtc)</td>
                             <td>
-                                @(string.IsNullOrWhiteSpace(order.CustomerName)
-                                        ? "—" : order.CustomerName)
+                                @(string.IsNullOrWhiteSpace(order.CustomerName) ? "—" : order.CustomerName)
+                                @if (!string.IsNullOrWhiteSpace(order.CustomerPhone))
+                                {
+                                    <small>@order.CustomerPhone</small>
+                                }
                             </td>
                             <td>
                                 @(order.CakeType switch

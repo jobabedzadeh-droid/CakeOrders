@@ -50,7 +50,12 @@
         <div class="field full"><label asp-for="DesignNotes"></label><textarea asp-for="DesignNotes" rows="3" placeholder="توضیحات تکمیلی سفارش و جزئیات طرح"></textarea><span asp-validation-for="DesignNotes"></span></div>
     </div></section>
     <section class="form-panel"><h2>پرداخت</h2><div class="form-grid">
-        <div class="field"><label asp-for="RequestedDepositAmount"></label><input asp-for="RequestedDepositAmount" type="number" min="0" step="1000" /><span asp-validation-for="RequestedDepositAmount"></span></div>
+        <div class="field">
+            <label asp-for="RequestedDepositAmount">مبلغ بیعانه درخواستی (۵۰٪ خودکار)</label>
+            <input asp-for="RequestedDepositAmount" type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
+            <small id="autoDepositHint">مبلغ کل: <strong id="calculatedTotalDisplay">@Model.CalculatedTotal.ToString("N0")</strong> · بیعانه به‌صورت خودکار ۵۰٪ مبلغ کل محاسبه می‌شود و امکان تغییر ندارد.</small>
+            <span asp-validation-for="RequestedDepositAmount"></span>
+        </div>
         <div class="field"><label asp-for="ReferrerCode"></label><input asp-for="ReferrerCode" placeholder="کد معرف" autocomplete="off" /><span id="referrerName" class="referrer-feedback" aria-live="polite"></span></div>
     </div><div class="calc-note">مبلغ کل سفارش از حاصل‌ضرب وزن درخواستی در قیمت هر کیلو محاسبه می‌شود. مبلغ نهایی هنگام ذخیره در سمت سرور محاسبه خواهد شد. کانال این فرم «حضوری» است.</div></section>
     <div class="form-actions"><a class="btn btn-light" asp-action="Index">انصراف</a><button class="btn btn-primary" type="submit">ثبت سفارش حضوری</button></div>
@@ -138,6 +143,30 @@ body.customer-modal-open { overflow:hidden; }
         jalaliInput.placeholder = 'تقویم شمسی بارگذاری نشد؛ اتصال اینترنت را بررسی کنید';
     }
 
+
+    const weightInput = document.getElementById('RequestedWeightKg');
+    const pricePerKgInput = document.getElementById('PricePerKg');
+    const depositInput = document.getElementById('RequestedDepositAmount');
+    const calculatedTotalDisplay = document.getElementById('calculatedTotalDisplay');
+    function syncAutoDepositAmount() {
+        if (!weightInput || !pricePerKgInput || !depositInput) return;
+        const weight = parseFloat(weightInput.value) || 0;
+        const price = parseFloat(pricePerKgInput.value) || 0;
+        const total = Math.max(0, weight * price);
+        const half = Math.round(total * 0.5);
+        depositInput.value = half;
+        if (calculatedTotalDisplay) {
+            calculatedTotalDisplay.textContent = Math.round(total).toLocaleString('fa-IR');
+        }
+    }
+    if (weightInput && pricePerKgInput && depositInput) {
+        weightInput.addEventListener('input', syncAutoDepositAmount);
+        weightInput.addEventListener('change', syncAutoDepositAmount);
+        pricePerKgInput.addEventListener('input', syncAutoDepositAmount);
+        pricePerKgInput.addEventListener('change', syncAutoDepositAmount);
+        depositInput.addEventListener('input', syncAutoDepositAmount);
+        syncAutoDepositAmount();
+    }
     const orderForm = document.querySelector('form.order-form');
     const antiForgeryToken = document.querySelector('#customerAntiForgeryToken input[name="__RequestVerificationToken"]')?.value;
     const pendingImageUploads = [];

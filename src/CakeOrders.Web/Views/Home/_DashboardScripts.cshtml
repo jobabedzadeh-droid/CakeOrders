@@ -1,0 +1,120 @@
+<script>
+    (function () {
+        if (!window.jQuery || !jQuery.fn.persianDatepicker) {
+            return;
+        }
+
+        function toIsoDate(unixDate) {
+            const d = new Date(unixDate);
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        function toPersianDigits(val) {
+            const digits = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+            return String(val).replace(/[0-9]/g, d => digits[Number(d)]);
+        }
+
+        function bindSimpleDatePicker(displayId, hiddenId) {
+            const display = document.getElementById(displayId);
+            const hidden = document.getElementById(hiddenId);
+            if (!display || !hidden) return;
+
+            jQuery(display).persianDatepicker({
+                format: 'YYYY/MM/DD',
+                autoClose: true,
+                initialValue: false,
+                onSelect: function (unixDate) {
+                    hidden.value = toIsoDate(unixDate);
+                }
+            });
+
+            display.addEventListener('input', function () {
+                if (!this.value.trim()) {
+                    hidden.value = '';
+                }
+            });
+        }
+
+        bindSimpleDatePicker('createdDateDisplay', 'createdDate');
+        bindSimpleDatePicker('deliveryFilterDateDisplay', 'deliveryFilterDate');
+
+        const scheduleDisplay = document.getElementById('deliveryScheduleDateDisplay');
+        const scheduleHidden = document.getElementById('deliveryScheduleDateHidden');
+        const recentHidden = document.getElementById('recentFilterDeliveryDate');
+
+        if (scheduleDisplay && scheduleHidden) {
+            jQuery(scheduleDisplay).persianDatepicker({
+                format: 'YYYY/MM/DD',
+                autoClose: true,
+                initialValue: false,
+                onSelect: async function (unixDate) {
+                    const iso = toIsoDate(unixDate);
+                    scheduleHidden.value = iso;
+                    if (recentHidden) recentHidden.value = iso;
+
+                    try {
+                        const url = '@Url.Action("DeliveryScheduleStats", "Home")?deliveryDate=' + encodeURIComponent(iso);
+                        const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
+                        if (!resp.ok) return;
+                        const data = await resp.json();
+
+                        const titleEl = document.getElementById('deliveryScheduleTitle');
+                        const totalEl = document.getElementById('deliveryScheduleTotalBadge');
+                        const tbody = document.getElementById('deliveryScheduleBody');
+                        const tfoot = document.getElementById('deliveryScheduleFooter');
+                        const otherNote = document.getElementById('deliveryScheduleOtherNote');
+
+                        if (titleEl) titleEl.textContent = data.title;
+                        if (totalEl) totalEl.textContent = `جمع روز: ${toPersianDigits(data.totalDayOrders)} سفارش`;
+
+                        if (tbody && Array.isArray(data.rows)) {
+                            tbody.replaceChildren();
+                            data.rows.forEach(row => {
+                                const tr = document.createElement('tr');
+                                const th = document.createElement('th');
+                                th.textContent = row.title;
+                                tr.appendChild(th);
+                                (row.counts || []).forEach(cnt => {
+                                    const td = document.createElement('td');
+                                    td.textContent = cnt;
+                                    if (cnt !== '۰' && cnt !== '0') td.className = 'has-orders';
+                                    tr.appendChild(td);
+                                });
+                                tbody.appendChild(tr);
+                            });
+                        }
+
+                        if (tfoot && Array.isArray(data.columnTotals)) {
+                            tfoot.replaceChildren();
+                            const tr = document.createElement('tr');
+                            tr.className = 'schedule-total-row';
+                            const th = document.createElement('th');
+                            th.textContent = 'جمع';
+                            tr.appendChild(th);
+                            data.columnTotals.forEach(cnt => {
+                                const td = document.createElement('td');
+                                td.textContent = cnt;
+                                tr.appendChild(td);
+                            });
+                            tfoot.appendChild(tr);
+                        }
+
+                        if (otherNote) {
+                            if (data.otherHoursCount > 0) {
+                                otherNote.textContent = `تعداد ${toPersianDigits(data.otherHoursCount)} سفارش این روز خارج از بازه ۹:۰۰ تا ۰:۰۰ ثبت شده است.`;
+                                otherNote.hidden = false;
+                            } else {
+                                otherNote.hidden = true;
+                            }
+                        }
+                    } catch {
+                        // Form submit fallback remains available via "نمایش" button.
+                    }
+                }
+            });
+        }
+    })();
+</script>

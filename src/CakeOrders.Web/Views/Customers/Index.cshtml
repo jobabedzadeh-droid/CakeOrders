@@ -17,6 +17,18 @@
         @if (isAdmin)
         {
             <a class="btn btn-light" asp-action="Add">＋ افزودن مشتری جدید</a>
+            @if (Model.UnlinkedCount > 0)
+            {
+                <form asp-action="PushUnlinkedToRahkaran"
+                      method="post"
+                      style="display:inline"
+                      onsubmit="return confirm('اطلاعات مشتریان فعال متصل‌نشده به راهکاران ارسال و همگام‌سازی شود؟');">
+                    @Html.AntiForgeryToken()
+                    <button class="btn btn-secondary" type="submit">
+                        ارسال مشتریان متصل‌نشده به راهکاران (@Model.UnlinkedCount.ToString("N0"))
+                    </button>
+                </form>
+            }
             <form asp-action="SyncFromRahkaran" method="post" style="display:inline">
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="returnTo" value="Customers" />
@@ -163,7 +175,7 @@
                             {
                                 <td>
                                     <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                                        <a class="btn btn-light" asp-action="Edit" asp-route-id="@item.Id">ویرایش</a>
+                                        <a class="btn btn-light btn-sm" asp-action="Edit" asp-route-id="@item.Id">ویرایش</a>
 
                                         <form asp-action="RefreshCustomer"
                                               asp-route-id="@item.Id"
@@ -171,8 +183,8 @@
                                               style="display:inline">
                                             @Html.AntiForgeryToken()
                                             <input type="hidden" name="returnTo" value="Index" />
-                                            <button type="submit" class="btn btn-light">
-                                                @(string.IsNullOrWhiteSpace(item.RahkaranCustomerId) ? "اتصال/ایجاد در راهکاران" : "به‌روزرسانی از راهکاران")
+                                            <button type="submit" class="btn @(string.IsNullOrWhiteSpace(item.RahkaranCustomerId) ? "btn-primary btn-sm" : "btn-light btn-sm")">
+                                                @(string.IsNullOrWhiteSpace(item.RahkaranCustomerId) ? "ارسال به راهکاران" : "به‌روزرسانی از راهکاران")
                                             </button>
                                         </form>
 
@@ -181,7 +193,7 @@
                                               method="post"
                                               style="display:inline">
                                             @Html.AntiForgeryToken()
-                                            <button type="submit" class="btn btn-light">
+                                            <button type="submit" class="btn btn-light btn-sm">
                                                 @(item.IsActive ? "غیرفعال‌سازی" : "فعال‌سازی")
                                             </button>
                                         </form>

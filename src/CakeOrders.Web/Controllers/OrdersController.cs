@@ -30,9 +30,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
       DateTime? deliveryFrom,
       DateTime? deliveryTo,
       int page = 1,
+      int pageSize = 20,
       CancellationToken cancellationToken = default)
     {
-        const int pageSize = 20;
+        pageSize = pageSize is 10 or 20 or 50 or 100 ? pageSize : 20;
 
         page = Math.Max(1, page);
 
@@ -416,8 +417,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
                 "برای شعبه انتخاب‌شده کارگاه فعال «کیک‌سازی» تعریف نشده است.");
         }
 
-        if (model.RequestedDepositAmount > Math.Max(0, model.CalculatedTotal))
-            ModelState.AddModelError(nameof(model.RequestedDepositAmount), "بیعانه درخواستی نمی‌تواند از مبلغ نهایی بیشتر باشد.");
+        var autoDepositAmount = Math.Round(Math.Max(0m, model.CalculatedTotal) * 0.5m, 0, MidpointRounding.AwayFromZero);
+        model.RequestedDepositAmount = autoDepositAmount;
+        ModelState.Remove(nameof(model.RequestedDepositAmount));
 
         long? referrerId = null;
         if (!string.IsNullOrWhiteSpace(model.ReferrerCode))

@@ -1,74 +1,79 @@
 @model CakeOrders.Web.ViewModels.Integrations.Rahkaran.RahkaranReceiptOutboxListViewModel
 @using CakeOrders.Domain.Entities
+@using CakeOrders.Web.Helpers
 @{
     ViewData["Title"] = "رسیدهای راهکاران";
 }
 
-<div class="page-header">
+<div class="page-heading">
     <div>
+        <span class="eyebrow">RAHKARAN RECEIPTS</span>
         <h1>رسیدهای مالی راهکاران</h1>
-        <p>مشاهده صف رسیدها، خطاهای ارسال و ارسال یا ارسال مجدد کنترل‌شده هر رسید</p>
+        <p>مشاهده صف رسیدها، بررسی وضعیت ثبت و ارسال مجدد کنترل‌شده رسیدهای نیازمند بررسی</p>
     </div>
 </div>
 
 @if (TempData["Success"] is string success)
 {
-    <div class="alert alert-success" role="alert">@success</div>
+    <div class="alert-success" role="alert">@success</div>
 }
 @if (TempData["Error"] is string error)
 {
-    <div class="alert alert-danger" role="alert">@error</div>
+    <div class="alert-danger" role="alert">@error</div>
 }
 
-<div class="card" style="margin-bottom: 1rem;">
-    <div class="card-body">
-        <strong>حالت ارسال و ارسال مجدد دستی</strong>
-        <p>
-            برای رسیدهای در صف از دکمه «ارسال همین رسید» و برای رسیدهای ناموفق (نیازمند بررسی) پس از رفع خطا (مثلاً تکمیل کد تفصیلی مشتری یا تنظیمات مالی) از دکمه «ارسال مجدد به راهکاران» استفاده کنید.
-        </p>
-        <p class="text-muted">
-            ارسال دستی یک عملیات واقعی مالی در راهکاران است. اگر خطای قبلی به‌دلیل قطع ارتباط بوده، ابتدا در راهکاران بررسی کنید سند تکراری ثبت نشود.
-        </p>
-    </div>
-</div>
+<section class="form-panel">
+    <h2>ارسال و بررسی پیش از ارسال مجدد</h2>
+    <p>
+        برای رسیدهای در صف از دکمه «ارسال همین رسید» و برای رسیدهای ناموفق (نیازمند بررسی) از دکمه «بررسی و ارسال مجدد» استفاده کنید.
+        پیش از ارسال مجدد، عدم ثبت قبلی شماره رسید در صف داخلی و سفارش خرده‌فروشی راهکاران کنترل می‌شود و شماره یکتای رسید به راهکاران ارسال می‌گردد.
+    </p>
+</section>
 
-<div class="card">
-    <div class="card-body">
-        @if (Model.Items.Count == 0)
-        {
-            <p>هنوز رسیدی در صف ثبت نشده است.</p>
-        }
-        else
-        {
-            <div class="table-responsive">
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th>شناسه</th>
-                            <th>سفارش</th>
-                            <th>مشتری</th>
-                            <th>بابت</th>
-                            <th>روش</th>
-                            <th>مبلغ</th>
-                            <th>وضعیت و خطا</th>
-                            <th>شماره رسید راهکاران</th>
-                            <th>زمان ثبت</th>
-                            <th>عملیات</th>
-                        </tr>
-                    </thead>
-                    <tbody>
+<section class="table-panel">
+    @if (Model.Items.Count == 0)
+    {
+        <div class="empty-state">
+            <h2>هنوز رسیدی در صف ثبت نشده است</h2>
+            <p>رسید پرداخت‌های نقدی و کارت‌خوان پس از ثبت در این بخش نمایش داده می‌شوند.</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th>شناسه</th>
+                        <th>شماره سند داخلی</th>
+                        <th>سفارش</th>
+                        <th>مشتری</th>
+                        <th>بابت</th>
+                        <th>روش</th>
+                        <th>مبلغ</th>
+                        <th>وضعیت و خطا</th>
+                        <th>شماره رسید راهکاران</th>
+                        <th>زمان ثبت</th>
+                        <th>عملیات</th>
+                    </tr>
+                </thead>
+                <tbody>
                     @foreach (var item in Model.Items)
                     {
                         <tr>
                             <td>@item.Id</td>
+                            <td dir="ltr"><small>@item.LocalDocumentNumber</small></td>
                             <td>
                                 <a asp-controller="Orders" asp-action="Details" asp-route-id="@item.OrderId">
                                     @item.OrderNumber
                                 </a>
                             </td>
                             <td>
-                                @item.CustomerName
-                                <small class="d-block text-muted">@item.CustomerPhone</small>
+                                @(string.IsNullOrWhiteSpace(item.CustomerName) ? "—" : item.CustomerName)
+                                @if (!string.IsNullOrWhiteSpace(item.CustomerPhone))
+                                {
+                                    <small>@item.CustomerPhone</small>
+                                }
                             </td>
                             <td>@(item.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
                             <td>@(item.Source == RahkaranReceiptSource.Cash ? "نقدی" : "کارت‌خوان")</td>
@@ -77,7 +82,7 @@
                                 @switch (item.Status)
                                 {
                                     case RahkaranReceiptSyncStatus.Pending:
-                                        <span class="badge bg-warning text-dark">در انتظار ارسال</span>
+                                        <span class="badge bg-warning">در انتظار ارسال</span>
                                         break;
                                     case RahkaranReceiptSyncStatus.Processing:
                                         <span class="badge bg-info">در حال پردازش</span>
@@ -91,11 +96,11 @@
                                 }
                                 @if (!string.IsNullOrWhiteSpace(item.LastError))
                                 {
-                                    <small class="d-block text-danger mt-1">@item.LastError</small>
+                                    <small class="text-danger">@item.LastError</small>
                                 }
                             </td>
-                            <td>@(string.IsNullOrWhiteSpace(item.RemoteReceiptNumber) ? "—" : item.RemoteReceiptNumber)</td>
-                            <td>@item.CreatedAtUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm")</td>
+                            <td dir="ltr">@(string.IsNullOrWhiteSpace(item.RemoteReceiptNumber) ? "—" : item.RemoteReceiptNumber)</td>
+                            <td>@PersianDateTime.Format(item.CreatedAtUtc)</td>
                             <td>
                                 @if (item.Status == RahkaranReceiptSyncStatus.Pending)
                                 {
@@ -109,10 +114,10 @@
                                 else if (item.Status == RahkaranReceiptSyncStatus.NeedsReview)
                                 {
                                     <form asp-controller="RahkaranReceipts" asp-action="Retry" method="post"
-                                          onsubmit="return confirm('آیا مطمئن هستید این رسید قبلاً در راهکاران ثبت نشده و می‌خواهید دوباره ارسال شود؟');">
+                                          onsubmit="return confirm('ابتدا بررسی می‌شود شماره رسید @item.LocalDocumentNumber قبلاً در راهکاران ثبت نشده باشد و در صورت عدم ثبت ارسال خواهد شد. ادامه می‌دهید؟');">
                                         @Html.AntiForgeryToken()
                                         <input type="hidden" name="id" value="@item.Id" />
-                                        <button type="submit" class="btn btn-primary btn-sm">ارسال مجدد به راهکاران</button>
+                                        <button type="submit" class="btn btn-primary btn-sm">بررسی و ارسال مجدد</button>
                                     </form>
                                 }
                                 else
@@ -122,9 +127,8 @@
                             </td>
                         </tr>
                     }
-                    </tbody>
-                </table>
-            </div>
-        }
-    </div>
-</div>
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

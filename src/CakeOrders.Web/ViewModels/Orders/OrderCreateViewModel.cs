@@ -52,10 +52,10 @@ public class OrderCreateViewModel
     public string? MoldType { get; set; }
 
     [Display(Name = "فیلینگ موز")]
-    public bool HasBananaFilling { get; set; }
+    public bool HasBananaFilling { get; set; } = true;
 
     [Display(Name = "فیلینگ گردو")]
-    public bool HasWalnutFilling { get; set; }
+    public bool HasWalnutFilling { get; set; } = true;
 
     [Display(Name = "محل نوشته")]
     public string? WritingLocation { get; set; }
