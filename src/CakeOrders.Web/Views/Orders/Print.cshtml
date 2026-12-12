@@ -345,7 +345,7 @@
                     @{ var idx = 1; }
                     @foreach (var item in order.Items.OrderBy(x => x.Id))
                     {
-                        var qtyText = item.Unit == ProductUnit.Kg
+                        var qtyText = item.Unit == ProductUnit.Kilogram
                             ? $"{PersianDateTime.ToPersianDigits(item.Quantity.ToString("0.###"))} کیلو"
                             : "-----";
                         var piecesText = item.RequestedPieces.HasValue
