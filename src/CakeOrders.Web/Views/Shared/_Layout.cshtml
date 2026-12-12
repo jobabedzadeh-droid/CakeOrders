@@ -50,6 +50,10 @@
             }
             @if (perms.CanManageSettings)
             {
+                <a class="nav-link" asp-controller="OrderNumberSettings" asp-action="Index">
+                    <span>#</span>
+                    <span>قالب شمارهٔ سفارش</span>
+                </a>
                 <a class="nav-link" asp-controller="PrintSettings" asp-action="Index">
                     <span>⎙</span>
                     <span>تنظیمات چاپ برگه سفارش</span>

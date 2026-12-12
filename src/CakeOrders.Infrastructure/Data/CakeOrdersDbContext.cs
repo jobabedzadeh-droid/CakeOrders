@@ -9,6 +9,8 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
 {
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderNumberSettings> OrderNumberConfigurations => Set<OrderNumberSettings>();
+    public DbSet<OrderNumberCounter> OrderNumberCounters => Set<OrderNumberCounter>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<OrderStatusHistory> OrderStatusHistory => Set<OrderStatusHistory>();
     public DbSet<Referrer> Referrers => Set<Referrer>();
@@ -46,11 +48,27 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
             entity.Property(x => x.Id).ValueGeneratedNever();
         });
 
+        modelBuilder.Entity<OrderNumberSettings>(entity =>
+        {
+            entity.ToTable("OrderNumberSettings");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.Pattern).HasMaxLength(OrderNumberSettings.MaxPatternLength).IsRequired();
+            entity.HasData(new OrderNumberSettings());
+        });
+
+        modelBuilder.Entity<OrderNumberCounter>(entity =>
+        {
+            entity.ToTable("OrderNumberCounters");
+            entity.HasKey(x => x.PeriodKey);
+            entity.Property(x => x.PeriodKey).HasMaxLength(10);
+        });
+
         modelBuilder.Entity<Order>(entity =>
         {
             entity.HasKey(x => x.Id);
             entity.HasIndex(x => x.OrderNumber).IsUnique();
-            entity.Property(x => x.OrderNumber).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.OrderNumber).HasMaxLength(OrderNumberSettings.MaxNumberLength).IsRequired();
             entity.Property(x => x.CreatedByUserId).HasMaxLength(450);
             entity.Property(x => x.UpdatedByUserId).HasMaxLength(450);
             entity.Property(x => x.CancellationReason).HasMaxLength(1000);

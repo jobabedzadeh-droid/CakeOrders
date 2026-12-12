@@ -22,6 +22,8 @@ builder.Services.AddHttpClient<CakeOrders.Web.Services.IMelliPayamakClient, Cake
 builder.Services.AddScoped<CakeOrders.Web.Services.INotificationDispatcherService, CakeOrders.Web.Services.NotificationDispatcherService>();
 builder.Services.AddHostedService<CakeOrders.Web.Services.NotificationSchedulerWorker>();
 
+builder.Services.AddScoped<CakeOrders.Web.Services.OrderNumberAllocator>();
+
 builder.Services.AddControllersWithViews();
 builder.Services.AddDbContext<CakeOrdersDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("CakeOrders")));

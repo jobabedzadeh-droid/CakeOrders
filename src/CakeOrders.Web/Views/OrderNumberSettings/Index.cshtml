@@ -1,0 +1,113 @@
+@model CakeOrders.Web.ViewModels.Orders.OrderNumberSettingsViewModel
+@{
+    ViewData["Title"] = "قالب شمارهٔ سفارش";
+}
+
+<div class="page-heading">
+    <div>
+        <h1>قالب شمارهٔ سفارش</h1>
+        <p>قالب و دورهٔ بازنشانی شمارنده برای سفارش‌های جدید کیک و شیرینی</p>
+    </div>
+</div>
+
+@if (TempData["Success"] is string success)
+{
+    <div class="alert alert-success">@success</div>
+}
+
+<section class="form-panel">
+    <form asp-action="Index" method="post">
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+        <div class="form-grid">
+            <div class="form-field">
+                <label asp-for="Pattern">قالب شمارهٔ سفارش</label>
+                <input asp-for="Pattern" dir="ltr" spellcheck="false" autocomplete="off" />
+                <span asp-validation-for="Pattern"></span>
+                <small>
+                    <code>{Date}</code> تاریخ شمسی روز ثبت،
+                    <code>{Period}</code> تاریخ روز، ماه یا سال مطابق دورهٔ انتخابی و
+                    <code>{Seq}</code> شمارنده.
+                </small>
+            </div>
+            <div class="form-field">
+                <label asp-for="CounterReset">شروع دوبارهٔ شمارنده</label>
+                <select asp-for="CounterReset">
+                    <option value="1">هر روز</option>
+                    <option value="2">ابتدای هر ماه شمسی</option>
+                    <option value="3">ابتدای هر سال شمسی</option>
+                </select>
+                <span asp-validation-for="CounterReset"></span>
+            </div>
+            <div class="form-field">
+                <label asp-for="MinimumDigits">حداقل تعداد رقم شمارنده</label>
+                <input asp-for="MinimumDigits" dir="ltr" min="1" max="8" />
+                <span asp-validation-for="MinimumDigits"></span>
+                <small>برای نمونه، ۳ رقم یعنی 001. شمارنده پس از 999 به 1000 می‌رسد.</small>
+            </div>
+            <div class="form-field">
+                <label for="order-number-preview">پیش‌نمایش با شمارندهٔ ۱</label>
+                <output id="order-number-preview" for="Pattern CounterReset MinimumDigits"
+                        data-date="@Model.SampleDate" aria-live="polite">
+                    <bdi dir="ltr">@Model.SampleNumber</bdi>
+                </output>
+            </div>
+        </div>
+
+        <h2>نمونه‌های آماده</h2>
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-order-pattern="SP-{Date}-{Seq}" data-reset="1">
+                روزانه <bdi dir="ltr">SP-@(Model.SampleDate)-001</bdi>
+            </button>
+            <button type="button" class="btn btn-secondary" data-order-pattern="SP-{Period}-{Seq}" data-reset="2">
+                ماهانه <bdi dir="ltr">SP-@(Model.SampleDate[..6])-001</bdi>
+            </button>
+            <button type="button" class="btn btn-secondary" data-order-pattern="SP-{Period}-{Seq}" data-reset="3">
+                سالانه <bdi dir="ltr">SP-@(Model.SampleDate[..4])-001</bdi>
+            </button>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">ذخیرهٔ قالب شمارهٔ سفارش</button>
+        </div>
+    </form>
+</section>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        (() => {
+            const pattern = document.getElementById('Pattern');
+            const reset = document.getElementById('CounterReset');
+            const digits = document.getElementById('MinimumDigits');
+            const output = document.getElementById('order-number-preview');
+            const sample = output.querySelector('bdi');
+            const date = output.dataset.date;
+
+            function updatePreview() {
+                const minimumDigits = Number(digits.value);
+                const period = date.slice(0, { 1: 8, 2: 6, 3: 4 }[reset.value]);
+                const template = pattern.value.trim();
+                const expanded = template.replaceAll('{Date}', date).replaceAll('{Period}', period);
+                const valid = Number.isInteger(minimumDigits) && minimumDigits >= 1 && minimumDigits <= 8 &&
+                    template !== expanded && /^[A-Za-z0-9_-]*\{Seq\}[A-Za-z0-9_-]*$/.test(expanded) &&
+                    expanded.replace('{Seq}', '2147483647').length <= 32;
+                sample.textContent = valid
+                    ? expanded.replace('{Seq}', '1'.padStart(minimumDigits, '0')).toUpperCase()
+                    : '—';
+            }
+
+            for (const field of [pattern, reset, digits]) {
+                field.addEventListener('input', updatePreview);
+            }
+
+            document.querySelectorAll('[data-order-pattern]').forEach(button => {
+                button.addEventListener('click', () => {
+                    pattern.value = button.dataset.orderPattern;
+                    reset.value = button.dataset.reset;
+                    digits.value = '3';
+                    updatePreview();
+                });
+            });
+        })();
+    </script>
+}

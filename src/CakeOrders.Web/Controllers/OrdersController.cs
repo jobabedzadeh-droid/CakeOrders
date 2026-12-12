@@ -18,7 +18,7 @@ using System.Text;
 namespace CakeOrders.Web.Controllers;
 
 [Authorize(Roles = AppRoles.OperatorRoles)]
-public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment environment, IOrderProductionRoutingService productionRouting, IOptions<RahkaranOptions> rahkaranOptions, IUserPermissionService permissions, INotificationDispatcherService notificationDispatcher, ILogger<OrdersController> logger) : Controller
+public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment environment, IOrderProductionRoutingService productionRouting, IOptions<RahkaranOptions> rahkaranOptions, IUserPermissionService permissions, INotificationDispatcherService notificationDispatcher, OrderNumberAllocator orderNumbers, ILogger<OrdersController> logger) : Controller
 {
     private const long MaxImageBytes = 5 * 1024 * 1024;
 
@@ -474,7 +474,6 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         var order = new Order
         {
-            OrderNumber = $"CO-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}",
             Kind = OrderKind.BirthdayCake,
             // This screen is for manually entered, in-person orders.
             Channel = OrderChannel.InPerson,
@@ -524,6 +523,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         {
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
+            order.OrderNumber = await orderNumbers.ReserveAsync(order.CreatedAtUtc, cancellationToken);
             db.Orders.Add(order);
             await db.SaveChangesAsync(cancellationToken);
 
@@ -1207,7 +1207,6 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         var actorUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         var order = new Order
         {
-            OrderNumber = $"CO-{now:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}",
             Kind = OrderKind.Sweets,
             Channel = OrderChannel.InPerson,
             Status = OrderStatus.PendingReview,
@@ -1247,6 +1246,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            order.OrderNumber = await orderNumbers.ReserveAsync(order.CreatedAtUtc, cancellationToken);
             db.Orders.Add(order);
             await db.SaveChangesAsync(cancellationToken);
 

@@ -656,6 +656,50 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.ToTable("OrderItems");
                 });
 
+            modelBuilder.Entity("CakeOrders.Domain.Entities.OrderNumberCounter", b =>
+                {
+                    b.Property<string>("PeriodKey")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<int>("LastValue")
+                        .HasColumnType("int");
+
+                    b.HasKey("PeriodKey");
+
+                    b.ToTable("OrderNumberCounters", (string)null);
+                });
+
+            modelBuilder.Entity("CakeOrders.Domain.Entities.OrderNumberSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CounterReset")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MinimumDigits")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Pattern")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("OrderNumberSettings", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            CounterReset = 1,
+                            MinimumDigits = 3,
+                            Pattern = "SP-{Date}-{Seq}"
+                        });
+                });
+
             modelBuilder.Entity("CakeOrders.Domain.Entities.OrderStatusHistory", b =>
                 {
                     b.Property<long>("Id")
