@@ -59,7 +59,7 @@
                                     <span class="status-badge status-danger">ناموفق</span>
                                 }
                             </td>
-                            <td dir="ltr" style="max-width:220px; white-space:normal;">@(log.ProviderResponse ?? "—")</td>
+                            <td dir="rtl" style="max-width:220px; white-space:normal;">@SmsGatewayResponse.Describe(log.ProviderResponse, log.Succeeded)</td>
                         </tr>
                     }
                 </tbody>
