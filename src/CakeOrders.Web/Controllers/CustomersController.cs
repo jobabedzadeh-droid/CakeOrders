@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
+using CakeOrders.Infrastructure.Identity;
 using CakeOrders.Infrastructure.Rahkaran;
 using CakeOrders.Web.Services;
 using CakeOrders.Web.ViewModels.Customers;
@@ -15,9 +16,10 @@ using Microsoft.Extensions.Options;
 
 namespace CakeOrders.Web.Controllers;
 
-[Authorize(Roles = "Admin,User")]
+[Authorize(Roles = AppRoles.OperatorRoles)]
 public sealed class CustomersController(
     CakeOrdersDbContext db,
+    IUserPermissionService permissions,
     IRahkaranMasterDataClient rahkaran,
     IRahkaranCustomerClient rahkaranCustomer,
     IRahkaranRetailSalesOrderClient retailClient,
@@ -122,17 +124,21 @@ public sealed class CustomersController(
     }
 
     [HttpGet]
-    [Authorize(Roles = "Admin")]
-    public IActionResult Add()
+    [Authorize(Roles = AppRoles.OperatorRoles)]
+    public async Task<IActionResult> Add()
     {
+        var perms = await permissions.GetCurrentAsync();
+        if (!perms.CanManageCustomers) return Forbid();
         return View("Edit", new CustomerEditViewModel { IsActive = true });
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.OperatorRoles)]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Add(CustomerEditViewModel model, CancellationToken cancellationToken)
     {
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (!perms.CanManageCustomers) return Forbid();
         var hasMobile = !string.IsNullOrWhiteSpace(model.Phone);
         var normalizedPhone = string.Empty;
         if (hasMobile && !CustomerPhoneNormalizer.TryNormalize(model.Phone, out normalizedPhone))
@@ -198,9 +204,11 @@ public sealed class CustomersController(
     }
 
     [HttpGet]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.OperatorRoles)]
     public async Task<IActionResult> Edit(long id, CancellationToken cancellationToken)
     {
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (!perms.CanManageCustomers) return Forbid();
         var customer = await db.Customers
             .AsNoTracking()
             .Include(x => x.Orders)
@@ -231,10 +239,12 @@ public sealed class CustomersController(
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.OperatorRoles)]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(long id, CustomerEditViewModel model, CancellationToken cancellationToken)
     {
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (!perms.CanManageCustomers) return Forbid();
         var customer = await db.Customers
             .Include(x => x.Orders)
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -322,13 +332,16 @@ public sealed class CustomersController(
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.OperatorRoles)]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> RefreshCustomer(
         long id,
         string? returnTo = null,
         CancellationToken cancellationToken = default)
     {
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (!perms.CanManageCustomers) return Forbid();
+
         var customer = await db.Customers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (customer is null)
             return NotFound();
@@ -349,7 +362,7 @@ public sealed class CustomersController(
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.ManagementRoles)]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ToggleActive(long id, CancellationToken cancellationToken)
     {
@@ -370,7 +383,7 @@ public sealed class CustomersController(
 
 
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.ManagementRoles)]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> PushUnlinkedToRahkaran(CancellationToken cancellationToken = default)
     {
@@ -421,7 +434,7 @@ public sealed class CustomersController(
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.ManagementRoles)]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> SyncFromRahkaran(
         string? returnTo = null,
@@ -1184,7 +1197,7 @@ public sealed class CustomersController(
 
     private async Task<bool> IsWorkshopMemberAsync(CancellationToken cancellationToken)
     {
-        if (User.IsInRole("Admin"))
+        if (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager))
             return false;
 
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);

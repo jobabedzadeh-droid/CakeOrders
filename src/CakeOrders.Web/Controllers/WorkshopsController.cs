@@ -168,8 +168,8 @@ public sealed class WorkshopsController(
             if (!user.IsActive)
                 ModelState.AddModelError(nameof(model.UserId), "امکان تخصیص کاربر غیرفعال وجود ندارد.");
 
-            if (await userManager.IsInRoleAsync(user, "Admin"))
-                ModelState.AddModelError(nameof(model.UserId), "حساب مدیر سیستم را نمی‌توان به‌عنوان عضو کارگاه تخصیص داد.");
+            if (await userManager.IsInRoleAsync(user, AppRoles.Admin) || await userManager.IsInRoleAsync(user, AppRoles.OrderManager))
+                ModelState.AddModelError(nameof(model.UserId), "حساب مدیر سیستم یا مسئول سفارشات را نمی‌توان به‌عنوان عضو کارگاه تخصیص داد.");
 
             if (user.WorkshopId.HasValue && user.WorkshopId.Value != workshop.Id)
                 ModelState.AddModelError(nameof(model.UserId), "این کاربر در کارگاه دیگری عضو است؛ ابتدا عضویت قبلی او را حذف کنید.");

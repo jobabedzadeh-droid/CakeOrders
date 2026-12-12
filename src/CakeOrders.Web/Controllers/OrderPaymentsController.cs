@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Claims;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
+using CakeOrders.Infrastructure.Identity;
 using CakeOrders.Infrastructure.Rahkaran;
 using CakeOrders.Web.ViewModels.Orders;
 using CakeOrders.Web.Services;
@@ -13,11 +14,12 @@ using Microsoft.Extensions.Options;
 
 namespace CakeOrders.Web.Controllers;
 
-[Authorize(Roles = "Admin,User")]
+[Authorize(Roles = AppRoles.OperatorRoles)]
 public sealed class OrderPaymentsController(
     CakeOrdersDbContext db,
     IOrderProductionRoutingService productionRouting,
-    IOptions<RahkaranOptions> rahkaranOptions) : Controller
+    IOptions<RahkaranOptions> rahkaranOptions,
+    INotificationDispatcherService notificationDispatcher) : Controller
 {
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -141,6 +143,10 @@ public sealed class OrderPaymentsController(
 
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        if (purpose == PaymentPurpose.Deposit)
+            await notificationDispatcher.NotifyDepositPaidAsync(order.Id, amount, cancellationToken);
+        if (order.Status == OrderStatus.Delivered)
+            await notificationDispatcher.NotifyOrderDeliveredAsync(order.Id, cancellationToken);
         TempData["Success"] = "دریافت نقدی با موفقیت ثبت شد.";
         return RedirectToAction("Details", "Orders", new { id = orderId });
     }
@@ -516,7 +522,7 @@ public sealed class OrderPaymentsController(
 
     private async Task<bool> IsWorkshopMemberAsync(CancellationToken cancellationToken)
     {
-        if (User.IsInRole("Admin"))
+        if (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager))
             return false;
 
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);

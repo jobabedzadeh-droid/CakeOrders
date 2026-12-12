@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
+using CakeOrders.Infrastructure.Identity;
 using CakeOrders.Web.Helpers;
+using CakeOrders.Web.Services;
 using CakeOrders.Web.ViewModels.Dashboard;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CakeOrders.Web.Controllers;
 
 [Authorize]
-public sealed class HomeController(CakeOrdersDbContext db) : Controller
+public sealed class HomeController(CakeOrdersDbContext db, IUserPermissionService permissions) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
@@ -30,7 +32,7 @@ public sealed class HomeController(CakeOrdersDbContext db) : Controller
                 return RedirectToAction("Index", "WorkshopPanel");
         }
 
-        if (User.IsInRole("Admin"))
+        if (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager))
             return RedirectToAction(nameof(AdminDashboard));
 
         if (User.IsInRole("User"))
@@ -39,7 +41,7 @@ public sealed class HomeController(CakeOrdersDbContext db) : Controller
         return RedirectToAction(nameof(AccessDenied));
     }
 
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.ManagementRoles)]
     [HttpGet]
     public async Task<IActionResult> AdminDashboard(
         DateTime? deliveryDate,
@@ -73,7 +75,7 @@ public sealed class HomeController(CakeOrdersDbContext db) : Controller
         return View(model);
     }
 
-    [Authorize(Roles = "Admin,User")]
+    [Authorize(Roles = AppRoles.OperatorRoles)]
     [HttpGet]
     public async Task<IActionResult> DeliveryScheduleStats(
         DateTime? deliveryDate,
@@ -109,7 +111,8 @@ public sealed class HomeController(CakeOrdersDbContext db) : Controller
         OrderStatus? status,
         CancellationToken cancellationToken)
     {
-        var isAdmin = User.IsInRole("Admin");
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        var canViewFinancial = perms.CanViewReports;
         var now = DateTime.Now;
         var today = now.Date;
         var tomorrow = today.AddDays(1);
@@ -167,7 +170,7 @@ public sealed class HomeController(CakeOrdersDbContext db) : Controller
 
         var model = new DashboardViewModel
         {
-            CanViewFinancialSummary = isAdmin,
+            CanViewFinancialSummary = canViewFinancial,
             TotalOrders = await orders.CountAsync(cancellationToken),
             PendingOrders = await orders.CountAsync(x => x.Status == OrderStatus.PendingReview, cancellationToken),
             ConfirmedOrders = await orders.CountAsync(x => x.Status == OrderStatus.Confirmed, cancellationToken),
@@ -179,17 +182,17 @@ public sealed class HomeController(CakeOrdersDbContext db) : Controller
             UpcomingDeliveries = await orders.CountAsync(
                 x => x.DeliveryAt >= nowUtc && x.DeliveryAt < nextWeekUtc, cancellationToken),
 
-            TotalSales = isAdmin
+            TotalSales = canViewFinancial
                 ? await orders
                     .Where(x => x.Status != OrderStatus.Cancelled && x.Status != OrderStatus.Rejected)
                     .SumAsync(x => (decimal?)x.FinalAmount, cancellationToken) ?? 0
                 : 0m,
-            TotalDeposits = isAdmin
+            TotalDeposits = canViewFinancial
                 ? await orders
                     .Where(x => x.Status != OrderStatus.Cancelled && x.Status != OrderStatus.Rejected)
                     .SumAsync(x => (decimal?)x.DepositAmount, cancellationToken) ?? 0
                 : 0m,
-            RemainingPayments = isAdmin
+            RemainingPayments = canViewFinancial
                 ? await orders
                     .Where(x => x.Status != OrderStatus.Cancelled && x.Status != OrderStatus.Rejected)
                     .SumAsync(x => (decimal?)(

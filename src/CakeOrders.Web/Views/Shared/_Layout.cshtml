@@ -1,3 +1,10 @@
+@using CakeOrders.Web.Helpers
+@inject CakeOrders.Web.Services.IUserPermissionService PermissionService
+@{
+    var perms = await PermissionService.GetCurrentAsync();
+    var displayName = perms.IsAuthenticated ? perms.DisplayName : User.GetDisplayName();
+    var displayInitial = string.IsNullOrWhiteSpace(displayName) ? "ک" : displayName[0].ToString();
+}
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -8,138 +15,176 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
 <body>
-    <aside class="sidebar">
+    <aside class="sidebar no-print">
         <div class="brand"><span class="brand-mark">✿</span><div><b>CakeOrders</b><small>سامانه مدیریت سفارش</small></div></div>
         <div class="nav-caption">منوی اصلی</div>
         <a class="nav-link" asp-controller="Home" asp-action="Index">▦ <span>داشبورد</span></a>
         <a class="nav-link" asp-controller="Orders" asp-action="Index">▤ <span>همه سفارش‌ها</span></a>
-        <a class="nav-link" asp-controller="Orders" asp-action="Create">＋ <span>ثبت سفارش جدید</span></a>
-        <a class="nav-link" asp-controller="Customers" asp-action="Index"><icon name="user-round" /> <span>مشتریان</span></a>
-        <a class="nav-link" asp-controller="Notifications" asp-action="Index">♢ <span>اعلان‌های من</span></a>
-        @if (User.IsInRole("Admin"))
+        @if (!perms.IsWorkshopMember)
         {
-            <div class="nav-caption">تنظیمات مدیریت</div>
+            <a class="nav-link" asp-controller="Orders" asp-action="Create">＋ <span>ثبت سفارش جدید</span></a>
+            <a class="nav-link" asp-controller="Customers" asp-action="Index"><icon name="user-round" /> <span>مشتریان</span></a>
+        }
+        else
+        {
+            <a class="nav-link" asp-controller="WorkshopPanel" asp-action="Index">▧ <span>پنل کارگاه</span></a>
+        }
+        <a class="nav-link" asp-controller="Notifications" asp-action="Index">
+            ♢ <span>اعلان‌های من</span>
+            <span id="navUnreadBadge" class="nav-unread-badge" hidden>0</span>
+        </a>
+        @if (perms.CanViewReports)
+        {
+            <a class="nav-link" asp-controller="Reports" asp-action="Index">▥ <span>گزارش‌ها</span></a>
+        }
 
-            <a asp-controller="UserManagement"
-                asp-action="Index"
-                class="nav-link">
-                <span>♙</span>
-                <span>مدیریت کاربران</span>
-            </a>
+        @if (perms.CanManageUsers || perms.CanManageSettings)
+        {
+            <div class="nav-caption">مدیریت سفارشات و اعلان‌ها</div>
+            @if (perms.CanManageUsers)
+            {
+                <a asp-controller="UserManagement" asp-action="Index" class="nav-link">
+                    <span>♙</span>
+                    <span>مدیریت کاربران و دسترسی‌ها</span>
+                </a>
+            }
+            @if (perms.CanManageSettings)
+            {
+                <a class="nav-link" asp-controller="PrintSettings" asp-action="Index">
+                    <span>⎙</span>
+                    <span>تنظیمات چاپ برگه سفارش</span>
+                </a>
+                <a class="nav-link" asp-controller="Notifications" asp-action="Schedules">
+                    <span>◷</span>
+                    <span>زمان‌بندی اعلان و پیامک</span>
+                </a>
+                <a class="nav-link" asp-controller="Notifications" asp-action="SmsSettings">
+                    <span>✉</span>
+                    <span>تنظیمات ملی‌پیامک</span>
+                </a>
+                <a class="nav-link" asp-controller="Notifications" asp-action="SmsLogs">
+                    <span>☰</span>
+                    <span>گزارش پیامک‌ها</span>
+                </a>
+            }
+        }
 
-            <a class="nav-link"
-               asp-controller="Branches"
-               asp-action="Index">
+        @if (perms.IsAdmin)
+        {
+            <div class="nav-caption">تنظیمات پایه و راهکاران</div>
+            <a class="nav-link" asp-controller="Branches" asp-action="Index">
                 <icon name="building-2" />
                 <span>مدیریت شعب</span>
             </a>
-
-            <a class="nav-link"
-               asp-controller="Workshops"
-               asp-action="Index">
+            <a class="nav-link" asp-controller="Workshops" asp-action="Index">
                 <icon name="users" />
                 <span>مدیریت کارگاه‌ها</span>
             </a>
-
-            <a class="nav-link"
-               asp-controller="Products"
-               asp-action="Index">
+            <a class="nav-link" asp-controller="Products" asp-action="Index">
                 <icon name="package" />
                 <span>مدیریت محصولات</span>
             </a>
-
-            <a class="nav-link"
-               asp-controller="ProductCategories"
-               asp-action="Index">
+            <a class="nav-link" asp-controller="ProductCategories" asp-action="Index">
                 <icon name="layers" />
                 <span>مدیریت گروه‌های محصولات</span>
             </a>
-
             <a class="nav-link" asp-controller="CashRegisters" asp-action="Index">
                 <icon name="calculator" />
                 <span>مدیریت صندوق‌ها</span>
             </a>
-
-            <a class="nav-link"
-               asp-controller="PosTerminals"
-               asp-action="Index">
+            <a class="nav-link" asp-controller="PosTerminals" asp-action="Index">
                 <icon name="credit-card" />
                 <span>دستگاه‌های کارت‌خوان</span>
             </a>
-
-            <a class="nav-link"
-               asp-controller="RahkaranSettings"
-               asp-action="Index">
+            <a class="nav-link" asp-controller="RahkaranSettings" asp-action="Index">
                 <icon name="plug-zap" />
                 <span>تنظیمات راهکاران</span>
             </a>
-
-            <a class="nav-link"
-               asp-controller="RahkaranReceipts"
-               asp-action="Index">
+            <a class="nav-link" asp-controller="RahkaranReceipts" asp-action="Index">
                 <icon name="receipt-text" />
                 <span>رسیدهای راهکاران</span>
             </a>
         }
-        
+
         <div class="nav-caption">در حال توسعه</div>
         <a class="nav-link" href="#" aria-disabled="true">◷ <span>سفارش‌های آنلاین</span></a>
-        <a class="nav-link" href="#" aria-disabled="true">▧ <span>برنامه تولید و تحویل</span></a>
-        <a class="nav-link" href="#" aria-disabled="true">▥ <span>گزارش‌ها</span></a>
-        <div class="sidebar-bottom">نسخه توسعه<br />تنظیمات حساس فقط برای مدیر واردشده قابل دسترسی است.</div>
+        <div class="sidebar-bottom">CakeOrders<br />دسترسی‌ها بر اساس نقش و مجوزهای حساب کاربری کنترل می‌شود.</div>
     </aside>
+
     <main class="main">
-        <header class="topbar">
+        <header class="topbar no-print">
             <span>
                 پنل مدیریت / <b>@ViewData["Title"]</b>
             </span>
-
-            <details class="account-menu">
-                <summary class="operator">
-                    <i>
-                        @(User.Identity?.Name?.FirstOrDefault().ToString() ?? "ک")
-                    </i>
-
-                    <span>@User.Identity?.Name</span>
-                    <icon name="chevron-down" size="xs" />
-                </summary>
-
-                <div class="account-dropdown">
-                    <div class="account-info">
-                        <strong>@User.Identity?.Name</strong>
-                        <small>
-                            @(User.IsInRole("Admin") ? "مدیر سیستم" : "کاربر عملیاتی")
-                        </small>
+            <div class="topbar-right">
+                <a asp-controller="Notifications" asp-action="Index" class="topbar-notif-btn" title="اعلان‌های من">
+                    <span>🔔</span>
+                    <span id="topUnreadBadge" class="nav-unread-badge" hidden>0</span>
+                </a>
+                <details class="account-menu">
+                    <summary class="operator">
+                        <i>@displayInitial</i>
+                        <span>@displayName</span>
+                        <icon name="chevron-down" size="xs" />
+                    </summary>
+                    <div class="account-dropdown">
+                        <div class="account-info">
+                            <strong>@displayName</strong>
+                            <small>@perms.RoleTitle</small>
+                        </div>
+                        <a asp-controller="AdminAuth" asp-action="Profile">
+                            <icon name="user-round" size="sm" />
+                            پروفایل من
+                        </a>
+                        <a asp-controller="AdminAuth" asp-action="ChangePassword">
+                            تغییر رمز عبور
+                        </a>
+                        <form asp-controller="AdminAuth" asp-action="Logout" method="post">
+                            @Html.AntiForgeryToken()
+                            <button type="submit">
+                                <icon name="log-out" size="sm" />
+                                خروج از سامانه
+                            </button>
+                        </form>
                     </div>
-
-                    <a asp-controller="AdminAuth" asp-action="Profile">
-                        <icon name="user-round" size="sm" />
-                        پروفایل من
-                    </a>
-
-                    <a asp-controller="AdminAuth" asp-action="ChangePassword">
-                        تغییر رمز عبور
-                    </a>
-
-                    <form asp-controller="AdminAuth"
-                          asp-action="Logout"
-                          method="post">
-                        @Html.AntiForgeryToken()
-
-                        <button type="submit">
-                            <icon name="log-out" size="sm" />
-                            خروج از سامانه
-                        </button>
-                    </form>
-                </div>
-            </details>
+                </details>
+            </div>
         </header>
         <div class="content">@RenderBody()</div>
-        <footer>CakeOrders · سامانه مدیریت سفارش قنادی</footer>
+        <footer class="no-print">CakeOrders · سامانه مدیریت سفارش قنادی</footer>
     </main>
+
     <script src="~/lib/jquery/jquery.min.js"></script>
     <script src="~/lib/persian-date/dist/persian-date.min.js"></script>
     <script src="~/lib/persian-datepicker/dist/js/persian-datepicker.min.js"></script>
+    <script>
+        (function () {
+            const navBadge = document.getElementById('navUnreadBadge');
+            const topBadge = document.getElementById('topUnreadBadge');
+            if (!navBadge && !topBadge) return;
+
+            async function refreshUnread() {
+                try {
+                    const res = await fetch('/Notifications/UnreadCount', { credentials: 'same-origin' });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    const count = Number(data && data.count ? data.count : 0);
+                    [navBadge, topBadge].forEach(el => {
+                        if (!el) return;
+                        if (count > 0) {
+                            el.textContent = String(count);
+                            el.hidden = false;
+                        } else {
+                            el.hidden = true;
+                        }
+                    });
+                } catch (e) { }
+            }
+
+            refreshUnread();
+            setInterval(refreshUnread, 60000);
+        })();
+    </script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

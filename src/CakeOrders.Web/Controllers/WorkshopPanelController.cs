@@ -14,11 +14,12 @@ namespace CakeOrders.Web.Controllers;
 /// Workshop task decisions. The workshop boundary is enforced in every action,
 /// not by filtering the UI alone.
 /// </summary>
-[Authorize(Roles = "Admin,User")]
+[Authorize(Roles = AppRoles.OperatorRoles)]
 [Route("[controller]/[action]")]
 public sealed class WorkshopPanelController(
     CakeOrdersDbContext db,
-    IUserNotificationService notifications) : Controller
+    IUserNotificationService notifications,
+    INotificationDispatcherService notificationDispatcher) : Controller
 {
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -169,6 +170,14 @@ public sealed class WorkshopPanelController(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
+        if (newStatus == ProductionTaskStatus.Completed)
+        {
+            if (task.Order.Status == OrderStatus.ReadyForDelivery)
+                await notificationDispatcher.NotifyOrderReadyForDeliveryAsync(task.OrderId, cancellationToken);
+            else if (task.Order.Status == OrderStatus.Delivered)
+                await notificationDispatcher.NotifyOrderDeliveredAsync(task.OrderId, cancellationToken);
+        }
+
         TempData["Success"] = successMessage;
         return RedirectToAction(nameof(Index));
     }
@@ -259,7 +268,7 @@ public sealed class WorkshopPanelController(
                 .ThenInclude(x => x.Branch)
             .AsQueryable();
 
-        if (!User.IsInRole("Admin"))
+        if (!User.IsInRole(AppRoles.Admin) && !User.IsInRole(AppRoles.OrderManager))
         {
             var membership = await db.Users
                 .AsNoTracking()
@@ -287,7 +296,7 @@ public sealed class WorkshopPanelController(
         long workshopId,
         CancellationToken cancellationToken)
     {
-        if (User.IsInRole("Admin"))
+        if (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager))
             return true;
 
         return await db.Users

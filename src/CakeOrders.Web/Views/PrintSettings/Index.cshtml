@@ -1,0 +1,81 @@
+@model CakeOrders.Web.ViewModels.PrintSettings.PrintSettingsViewModel
+@{
+    ViewData["Title"] = "تنظیمات چاپ برگه سفارش";
+}
+
+<div class="page-heading">
+    <div>
+        <span class="eyebrow">ORDER SLIP PRINT SETTINGS</span>
+        <h1>تنظیمات چاپ برگه سفارش</h1>
+        <p>لوگو، عنوان فروشگاه، متن شرایط انتهایی و اطلاعات تماس چاپ‌شده در برگ سفارش</p>
+    </div>
+</div>
+
+@if (TempData["Success"] is string success)
+{
+    <div class="alert alert-success">@success</div>
+}
+
+<section class="form-panel">
+    <form asp-action="Index" method="post" enctype="multipart/form-data">
+        @Html.AntiForgeryToken()
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+
+        <div class="form-grid">
+            <div class="form-field">
+                <label asp-for="StoreTitle">عنوان فروشگاه در هدر برگه</label>
+                <input asp-for="StoreTitle" placeholder="مثال: کیک و شیرینی پدیده" />
+                <span asp-validation-for="StoreTitle"></span>
+                <small>نام شعبه هر سفارش به‌صورت خودکار کنار عنوان نمایش داده می‌شود.</small>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="Phone">شماره تماس (تلفن)</label>
+                <input asp-for="Phone" dir="ltr" placeholder="04432385077" />
+                <span asp-validation-for="Phone"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="WhatsAppNumber">شماره واتساپ</label>
+                <input asp-for="WhatsAppNumber" dir="ltr" placeholder="09149360595" />
+                <span asp-validation-for="WhatsAppNumber"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="Address">آدرس فروشگاه</label>
+                <input asp-for="Address" placeholder="خیابان مافی نبش کوی ۳۳" />
+                <span asp-validation-for="Address"></span>
+            </div>
+
+            <div class="form-field form-field-full">
+                <label asp-for="LogoFile">لوگوی بالای برگه (PNG / JPG / WebP — حداکثر ۲ مگابایت)</label>
+                <input asp-for="LogoFile" type="file" accept=".png,.jpg,.jpeg,.webp" />
+                <span asp-validation-for="LogoFile"></span>
+                @if (!string.IsNullOrWhiteSpace(Model.CurrentLogoPath))
+                {
+                    <div class="logo-preview-box">
+                        <img src="@Model.CurrentLogoPath" alt="لوگوی فعلی" />
+                        <label class="checkbox-field">
+                            <input asp-for="RemoveLogo" type="checkbox" />
+                            حذف لوگوی فعلی
+                        </label>
+                    </div>
+                }
+            </div>
+
+            <div class="form-field form-field-full">
+                <label asp-for="FooterText">متن انتهایی و شرایط سفارش (هر خط به‌صورت یک بند چاپ می‌شود)</label>
+                <textarea asp-for="FooterText" rows="7"></textarea>
+                <span asp-validation-for="FooterText"></span>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">ذخیره تنظیمات چاپ</button>
+        </div>
+    </form>
+</section>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

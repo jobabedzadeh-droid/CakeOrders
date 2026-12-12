@@ -1,14 +1,18 @@
 @model CakeOrders.Web.ViewModels.Dashboard.DashboardViewModel
+@using CakeOrders.Web.Helpers
+@inject CakeOrders.Web.Services.IUserPermissionService PermissionService
 @{
-    ViewData["Title"] = "داشبورد مدیریت";
+    var perms = await PermissionService.GetCurrentAsync();
+    ViewData["Title"] = perms.IsOrderManager && !perms.IsAdmin ? "داشبورد مسئول سفارشات" : "داشبورد مدیریت";
 }
 
 <div class="page-heading">
     <div>
-        <span class="eyebrow">ADMINISTRATION PANEL</span>
-        <h1>داشبورد مدیریت</h1>
+        <span class="eyebrow">@(perms.IsOrderManager && !perms.IsAdmin ? "ORDER MANAGER PANEL" : "ADMINISTRATION PANEL")</span>
+        <h1>@ViewData["Title"]</h1>
         <p>نمای کلی سفارش‌ها، وضعیت تولید و عملکرد مالی مجموعه</p>
     </div>
+
     <a class="btn btn-primary"
        asp-controller="Orders"
        asp-action="Create">
@@ -18,10 +22,10 @@
 
 <section class="dashboard-welcome">
     <div>
-        <h2>خوش آمدید، @User.Identity?.Name</h2>
+        <h2>خوش آمدید، @perms.DisplayName</h2>
         <p>از این بخش می‌توانید وضعیت کلی سفارش‌های مجموعه را مدیریت کنید.</p>
     </div>
-    <span class="dashboard-role">مدیر سیستم</span>
+    <span class="dashboard-role">@perms.RoleTitle</span>
 </section>
 
 <section class="dashboard-shortcuts">
@@ -39,10 +43,28 @@
             <strong>مدیریت مشتریان</strong>
             <span>فهرست مشتریان و همگام‌سازی راهکاران</span>
         </a>
-        <a asp-controller="PosTerminals" asp-action="Index">
-            <strong>مدیریت کارت‌خوان‌ها</strong>
-            <span>مدیریت دستگاه‌ها و تخصیص آن‌ها</span>
+        <a asp-controller="Reports" asp-action="Index">
+            <strong>گزارش‌ها و آمار فروش</strong>
+            <span>گزارش فروش، بیعانه‌ها و عملکرد کارشناسان</span>
         </a>
+        <a asp-controller="Notifications" asp-action="Schedules">
+            <strong>اعلان‌ها و پیامک‌ها</strong>
+            <span>زمان‌بندی هشدارها و تنظیمات ملی‌پیامک</span>
+        </a>
+        @if (perms.IsAdmin)
+        {
+            <a asp-controller="PosTerminals" asp-action="Index">
+                <strong>مدیریت کارت‌خوان‌ها</strong>
+                <span>مدیریت دستگاه‌ها و تخصیص آن‌ها</span>
+            </a>
+        }
+        else
+        {
+            <a asp-controller="UserManagement" asp-action="Index">
+                <strong>مدیریت کارشناسان</strong>
+                <span>تنظیم دسترسی کارشناسان سفارش</span>
+            </a>
+        }
     </div>
 </section>
 

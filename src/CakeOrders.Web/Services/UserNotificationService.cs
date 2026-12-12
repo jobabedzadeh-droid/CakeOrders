@@ -18,9 +18,11 @@ public sealed class UserNotificationService(
         string? operatorUserId,
         CancellationToken cancellationToken = default)
     {
-        var adminUsers = await userManager.GetUsersInRoleAsync("Admin");
+        var adminUsers = await userManager.GetUsersInRoleAsync(AppRoles.Admin);
+        var orderManagers = await userManager.GetUsersInRoleAsync(AppRoles.OrderManager);
 
         var recipientIds = adminUsers
+            .Concat(orderManagers)
             .Where(x => x.IsActive)
             .Select(x => x.Id)
             .ToHashSet(StringComparer.Ordinal);

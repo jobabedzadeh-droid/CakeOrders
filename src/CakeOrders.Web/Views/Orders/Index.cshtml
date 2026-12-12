@@ -245,10 +245,10 @@
                             </td>
 
                             <td>
-                                <a asp-action="Details"
-                                   asp-route-id="@order.Id">
-                                    جزئیات
-                                </a>
+                                <div style="display:flex; gap:8px; align-items:center;">
+                                    <a asp-action="Details" asp-route-id="@order.Id">جزئیات</a>
+                                    <a asp-action="Print" asp-route-id="@order.Id" target="_blank">چاپ</a>
+                                </div>
                             </td>
                         </tr>
                     }

@@ -30,6 +30,11 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
     public DbSet<RahkaranSalesRequestOutbox> RahkaranSalesRequestOutbox => Set<RahkaranSalesRequestOutbox>();
     public DbSet<RahkaranReceiptOutbox> RahkaranReceiptOutbox => Set<RahkaranReceiptOutbox>();
+    public DbSet<PrintSettings> PrintSettings => Set<PrintSettings>();
+    public DbSet<SmsSettings> SmsSettings => Set<SmsSettings>();
+    public DbSet<NotificationScheduleRule> NotificationScheduleRules => Set<NotificationScheduleRule>();
+    public DbSet<NotificationScheduleDispatch> NotificationScheduleDispatches => Set<NotificationScheduleDispatch>();
+    public DbSet<SmsLog> SmsLogs => Set<SmsLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -48,6 +53,8 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
             entity.Property(x => x.OrderNumber).HasMaxLength(32).IsRequired();
             entity.Property(x => x.CreatedByUserId).HasMaxLength(450);
             entity.Property(x => x.UpdatedByUserId).HasMaxLength(450);
+            entity.Property(x => x.CancellationReason).HasMaxLength(1000);
+            entity.Property(x => x.CancelledByUserId).HasMaxLength(450);
             entity.HasOne(x => x.ProductionBranch)
                 .WithMany(x => x.ProductionOrders)
                 .HasForeignKey(x => x.ProductionBranchId)
@@ -499,6 +506,75 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
                 .HasForeignKey(x => x.RecipientUserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<PrintSettings>(entity =>
+        {
+            entity.ToTable("PrintSettings");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.StoreTitle).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.LogoPath).HasMaxLength(500);
+            entity.Property(x => x.FooterText).HasMaxLength(4000).IsRequired();
+            entity.Property(x => x.Phone).HasMaxLength(50).IsRequired();
+            entity.Property(x => x.WhatsAppNumber).HasMaxLength(50).IsRequired();
+            entity.Property(x => x.Address).HasMaxLength(500).IsRequired();
+        });
+
+        modelBuilder.Entity<SmsSettings>(entity =>
+        {
+            entity.ToTable("SmsSettings");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.Username).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.Password).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.FromNumber).HasMaxLength(50).IsRequired();
+            entity.Property(x => x.OrderCreatedTemplate).HasMaxLength(1000).IsRequired();
+            entity.Property(x => x.DepositPaidTemplate).HasMaxLength(1000).IsRequired();
+            entity.Property(x => x.ReadyForDeliveryTemplate).HasMaxLength(1000).IsRequired();
+            entity.Property(x => x.DeliveredTemplate).HasMaxLength(1000).IsRequired();
+            entity.Property(x => x.CancelledTemplate).HasMaxLength(1000).IsRequired();
+        });
+
+        modelBuilder.Entity<NotificationScheduleRule>(entity =>
+        {
+            entity.ToTable("NotificationScheduleRules");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.TriggerType).HasConversion<int>();
+            entity.Property(x => x.OrderKindFilter).HasConversion<int?>();
+            entity.Property(x => x.CustomPhoneNumbers).HasMaxLength(2000);
+            entity.Property(x => x.MessageTemplate).HasMaxLength(2000).IsRequired();
+            entity.Property(x => x.CreatedByUserId).HasMaxLength(450);
+            entity.HasIndex(x => new { x.IsEnabled, x.TriggerType });
+        });
+
+        modelBuilder.Entity<NotificationScheduleDispatch>(entity =>
+        {
+            entity.ToTable("NotificationScheduleDispatches");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.OccurrenceKey).HasMaxLength(64).IsRequired();
+            entity.HasIndex(x => new { x.ScheduleRuleId, x.OrderId, x.OccurrenceKey }).IsUnique();
+            entity.HasOne(x => x.ScheduleRule)
+                .WithMany()
+                .HasForeignKey(x => x.ScheduleRuleId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.Order)
+                .WithMany()
+                .HasForeignKey(x => x.OrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SmsLog>(entity =>
+        {
+            entity.ToTable("SmsLogs");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.EventType).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.RecipientPhone).HasMaxLength(30).IsRequired();
+            entity.Property(x => x.RecipientLabel).HasMaxLength(150);
+            entity.Property(x => x.MessageBody).HasMaxLength(2000).IsRequired();
+            entity.Property(x => x.ProviderResponse).HasMaxLength(1000);
+            entity.HasIndex(x => x.CreatedAtUtc);
+            entity.HasIndex(x => x.OrderId);
+        });
     }
 }
-

@@ -1,5 +1,6 @@
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
+using CakeOrders.Infrastructure.Identity;
 using CakeOrders.Infrastructure.Rahkaran;
 using CakeOrders.Web.ViewModels.Orders;
 using CakeOrders.Web.Services;
@@ -16,8 +17,8 @@ using System.Text;
 
 namespace CakeOrders.Web.Controllers;
 
-[Authorize(Roles = "Admin,User")]
-public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment environment, IOrderProductionRoutingService productionRouting, IOptions<RahkaranOptions> rahkaranOptions, ILogger<OrdersController> logger) : Controller
+[Authorize(Roles = AppRoles.OperatorRoles)]
+public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment environment, IOrderProductionRoutingService productionRouting, IOptions<RahkaranOptions> rahkaranOptions, IUserPermissionService permissions, INotificationDispatcherService notificationDispatcher, ILogger<OrdersController> logger) : Controller
 {
     private const long MaxImageBytes = 5 * 1024 * 1024;
 
@@ -39,13 +40,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         var query = db.Orders.AsNoTracking();
 
-        if (!User.IsInRole("Admin"))
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (perms.IsWorkshopMember && perms.WorkshopId.HasValue)
         {
-            var workshopId = await GetCurrentWorkshopIdAsync(cancellationToken);
-            if (workshopId.HasValue)
-                query = query.Where(x => x.ProductionTasks.Any(t => t.WorkshopId == workshopId.Value));
-            else
-                query = query.Where(x => false);
+            query = query.Where(x => x.ProductionTasks.Any(t => t.WorkshopId == perms.WorkshopId.Value));
         }
 
         // جست‌وجو بر اساس شماره سفارش، نام مشتری یا موبایل
@@ -556,6 +554,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             return View(model);
         }
 
+        await notificationDispatcher.NotifyOrderCreatedAsync(order.Id, cancellationToken);
+
         TempData["Success"] = order.Status == OrderStatus.SentToWorkshop
             ? $"سفارش {order.OrderNumber} ثبت و به کارگاه کیک‌سازی ارجاع شد."
             : order.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(order.ReferrerCode)
@@ -569,20 +569,36 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     long id,
     CancellationToken cancellationToken)
     {
-        var workshopIdForDetails = User.IsInRole("Admin") ? null : await GetCurrentWorkshopIdAsync(cancellationToken);
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+
         var order = await db.Orders
             .AsNoTracking()
             .Include(x => x.StatusHistory)
             .Include(x => x.Referrer)
+            .Include(x => x.ProductionBranch)
             .Include(x => x.Items)
                 .ThenInclude(x => x.Workshop)
             .FirstOrDefaultAsync(x => x.Id == id &&
-                (User.IsInRole("Admin") || (workshopIdForDetails.HasValue && x.ProductionTasks.Any(t => t.WorkshopId == workshopIdForDetails.Value))), cancellationToken);
+                (!perms.IsWorkshopMember || (perms.WorkshopId.HasValue && x.ProductionTasks.Any(t => t.WorkshopId == perms.WorkshopId.Value))), cancellationToken);
 
         if (order is null)
             return NotFound();
 
-        ViewBag.IsWorkshopMember = !User.IsInRole("Admin") && workshopIdForDetails.HasValue;
+        ViewBag.IsWorkshopMember = perms.IsWorkshopMember;
+        ViewBag.UserPermissions = perms;
+
+        if (!string.IsNullOrWhiteSpace(order.CreatedByUserId))
+        {
+            ViewBag.CreatorDisplayName = await db.Users
+                .AsNoTracking()
+                .Where(u => u.Id == order.CreatedByUserId)
+                .Select(u => u.DisplayName)
+                .FirstOrDefaultAsync(cancellationToken) ?? "نامشخص";
+        }
+        else
+        {
+            ViewBag.CreatorDisplayName = "نامشخص";
+        }
 
         // دریافت شناسه کاربران ثبت‌شده در تاریخچه
         var userIds = order.StatusHistory
@@ -796,7 +812,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     long id,
     CancellationToken cancellationToken)
     {
-        if (await IsWorkshopMemberAsync(cancellationToken))
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (perms.IsWorkshopMember || !perms.CanEditOrders)
             return Forbid();
 
         var order = await db.Orders
@@ -852,7 +869,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     OrderEditViewModel model,
     CancellationToken cancellationToken)
     {
-        if (await IsWorkshopMemberAsync(cancellationToken))
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (perms.IsWorkshopMember || !perms.CanEditOrders)
             return Forbid();
 
         if (id != model.Id)
@@ -1258,6 +1276,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             return View("SweetsForm", model);
         }
 
+        await notificationDispatcher.NotifyOrderCreatedAsync(order.Id, cancellationToken);
+
         TempData["Success"] = order.Status == OrderStatus.SentToWorkshop
             ? $"سفارش شیرینی {order.OrderNumber} ثبت و به کارگاه‌های مربوطه ارجاع شد."
             : order.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(order.ReferrerCode)
@@ -1272,7 +1292,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         long id,
         CancellationToken cancellationToken)
     {
-        if (await IsWorkshopMemberAsync(cancellationToken))
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (perms.IsWorkshopMember || !perms.CanEditOrders)
             return Forbid();
 
         var order = await db.Orders
@@ -1325,7 +1346,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         SweetsOrderFormViewModel model,
         CancellationToken cancellationToken)
     {
-        if (await IsWorkshopMemberAsync(cancellationToken))
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (perms.IsWorkshopMember || !perms.CanEditOrders)
             return Forbid();
 
         if (id != model.Id)
@@ -1725,6 +1747,184 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         return result;
     }
 
+    [HttpGet]
+    public async Task<IActionResult> Print(
+        long id,
+        CancellationToken cancellationToken)
+    {
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (!perms.IsWorkshopMember && !perms.CanPrintOrderSlip)
+            return Forbid();
+
+        var order = await db.Orders
+            .AsNoTracking()
+            .Include(x => x.ProductionBranch)
+            .Include(x => x.Customer)
+            .Include(x => x.Referrer)
+            .Include(x => x.Items)
+                .ThenInclude(x => x.Workshop)
+            .FirstOrDefaultAsync(x => x.Id == id &&
+                (!perms.IsWorkshopMember || (perms.WorkshopId.HasValue && x.ProductionTasks.Any(t => t.WorkshopId == perms.WorkshopId.Value))),
+                cancellationToken);
+
+        if (order is null)
+            return NotFound();
+
+        var creatorDisplayName = "نامشخص";
+        if (!string.IsNullOrWhiteSpace(order.CreatedByUserId))
+        {
+            var foundName = await db.Users
+                .AsNoTracking()
+                .Where(u => u.Id == order.CreatedByUserId)
+                .Select(u => u.DisplayName)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (!string.IsNullOrWhiteSpace(foundName))
+                creatorDisplayName = foundName.Trim();
+        }
+
+        var printSettings = await notificationDispatcher.GetOrCreatePrintSettingsAsync(cancellationToken);
+
+        string? customerAddress = null;
+        if (!string.IsNullOrWhiteSpace(order.Customer?.AddressesJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(order.Customer.AddressesJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var el in doc.RootElement.EnumerateArray())
+                    {
+                        if (el.TryGetProperty("Address", out var addrProp) && !string.IsNullOrWhiteSpace(addrProp.GetString()))
+                        {
+                            customerAddress = addrProp.GetString();
+                            break;
+                        }
+                        if (el.TryGetProperty("FullAddress", out var fullProp) && !string.IsNullOrWhiteSpace(fullProp.GetString()))
+                        {
+                            customerAddress = fullProp.GetString();
+                            break;
+                        }
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        return View(new OrderPrintViewModel
+        {
+            Order = order,
+            Settings = printSettings,
+            CreatorDisplayName = creatorDisplayName,
+            CustomerAddress = customerAddress
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CancelOrder(
+        long id,
+        string? reason,
+        CancellationToken cancellationToken)
+    {
+        var perms = await permissions.GetCurrentAsync(cancellationToken);
+        if (perms.IsWorkshopMember || !perms.CanCancelOrders)
+            return Forbid();
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            TempData["Error"] = "وارد کردن دلیل لغو سفارش الزامی است.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var trimmedReason = reason.Trim();
+        if (trimmedReason.Length > 1000)
+        {
+            TempData["Error"] = "دلیل لغو سفارش نمی‌تواند بیشتر از ۱۰۰۰ نویسه باشد.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        var order = await db.Orders
+            .Include(x => x.StatusHistory)
+            .Include(x => x.ProductionTasks)
+                .ThenInclude(t => t.History)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+        if (order is null)
+            return NotFound();
+
+        if (order.Status == OrderStatus.Cancelled)
+        {
+            TempData["Warning"] = "این سفارش قبلاً لغو شده است.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        if (order.Status == OrderStatus.Delivered)
+        {
+            TempData["Error"] = "امکان لغو سفارش تحویل‌شده وجود ندارد.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var now = DateTime.UtcNow;
+        var previousStatus = order.Status;
+        order.Status = OrderStatus.Cancelled;
+        order.CancellationReason = trimmedReason;
+        order.CancelledAtUtc = now;
+        order.CancelledByUserId = perms.UserId;
+        order.UpdatedByUserId = perms.UserId;
+
+        order.StatusHistory.Add(new OrderStatusHistory
+        {
+            PreviousStatus = previousStatus,
+            NewStatus = OrderStatus.Cancelled,
+            ChangedAtUtc = now,
+            ChangedByUserId = perms.UserId,
+            Note = $"لغو سفارش: {trimmedReason}"
+        });
+
+        db.OrderChangeLogs.Add(new OrderChangeLog
+        {
+            OrderId = order.Id,
+            FieldName = "وضعیت سفارش",
+            OldValue = previousStatus.ToString(),
+            NewValue = $"لغو شده ({trimmedReason})",
+            ChangedAtUtc = now,
+            ChangedByUserId = perms.UserId
+        });
+
+        foreach (var task in order.ProductionTasks)
+        {
+            if (task.Status is ProductionTaskStatus.Pending or ProductionTaskStatus.InProgress or ProductionTaskStatus.AwaitingWorkshopReview)
+            {
+                var prevTaskStatus = task.Status;
+                task.Status = ProductionTaskStatus.Cancelled;
+                task.UpdatedAtUtc = now;
+                task.UpdatedByUserId = perms.UserId;
+                task.History.Add(new ProductionTaskHistory
+                {
+                    PreviousStatus = prevTaskStatus,
+                    NewStatus = ProductionTaskStatus.Cancelled,
+                    ChangedAtUtc = now,
+                    ChangedByUserId = perms.UserId,
+                    Note = $"لغو خودکار وظیفه در پی لغو سفارش: {trimmedReason}"
+                });
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        await notificationDispatcher.NotifyOrderCancelledAsync(order.Id, trimmedReason, cancellationToken);
+
+        TempData["Success"] = $"سفارش {order.OrderNumber} با موفقیت لغو شد.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ConfirmAndRoute(
@@ -1841,7 +2041,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
     private async Task<bool> IsWorkshopMemberAsync(CancellationToken cancellationToken)
     {
-        if (User.IsInRole("Admin"))
+        if (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager))
             return false;
 
         return await db.Users.AsNoTracking()

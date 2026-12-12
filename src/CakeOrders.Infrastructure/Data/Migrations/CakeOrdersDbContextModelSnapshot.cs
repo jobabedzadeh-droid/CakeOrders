@@ -205,6 +205,113 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.ToTable("Customers");
                 });
 
+            modelBuilder.Entity("CakeOrders.Domain.Entities.NotificationScheduleDispatch", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("DispatchedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("OccurrenceKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<long>("OrderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ScheduleRuleId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("ScheduleRuleId", "OrderId", "OccurrenceKey")
+                        .IsUnique();
+
+                    b.ToTable("NotificationScheduleDispatches", (string)null);
+                });
+
+            modelBuilder.Entity("CakeOrders.Domain.Entities.NotificationScheduleRule", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("CustomPhoneNumbers")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int?>("DailyTimeMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("MessageTemplate")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int?>("MinutesBeforeDelivery")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("NotifyAdmins")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NotifyAssignedWorkshopManager")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NotifyCustomer")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NotifyOrderCreator")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NotifyOrderManagers")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("OrderKindFilter")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("SendInAppNotification")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("SendSms")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("TriggerType")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsEnabled", "TriggerType");
+
+                    b.ToTable("NotificationScheduleRules", (string)null);
+                });
+
             modelBuilder.Entity("CakeOrders.Domain.Entities.Order", b =>
                 {
                     b.Property<long>("Id")
@@ -222,6 +329,17 @@ namespace CakeOrders.Infrastructure.Data.Migrations
 
                     b.Property<int>("CakeType")
                         .HasColumnType("int");
+
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CancelledByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<int>("Channel")
                         .HasColumnType("int");
@@ -697,6 +815,48 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.HasIndex("Name");
 
                     b.ToTable("PosTerminals");
+                });
+
+            modelBuilder.Entity("CakeOrders.Domain.Entities.PrintSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("FooterText")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("LogoPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("StoreTitle")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("WhatsAppNumber")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PrintSettings", (string)null);
                 });
 
             modelBuilder.Entity("CakeOrders.Domain.Entities.Product", b =>
@@ -1196,6 +1356,129 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.ToTable("RahkaranSalesRequestOutbox");
                 });
 
+            modelBuilder.Entity("CakeOrders.Domain.Entities.SmsLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("MessageBody")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<long?>("OrderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ProviderResponse")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("RecipientLabel")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("RecipientPhone")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<long?>("ScheduleRuleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAtUtc");
+
+                    b.HasIndex("OrderId");
+
+                    b.ToTable("SmsLogs", (string)null);
+                });
+
+            modelBuilder.Entity("CakeOrders.Domain.Entities.SmsSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CancelledTemplate")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("DeliveredTemplate")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("DepositPaidTemplate")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("FromNumber")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("OrderCreatedTemplate")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Password")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ReadyForDeliveryTemplate")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("SendOnCancelled")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("SendOnDelivered")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("SendOnDepositPaid")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("SendOnOrderCreated")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("SendOnReadyForDelivery")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SmsSettings", (string)null);
+                });
+
             modelBuilder.Entity("CakeOrders.Domain.Entities.UserNotification", b =>
                 {
                     b.Property<long>("Id")
@@ -1276,7 +1559,22 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("int");
 
+                    b.Property<bool>("CanCancelOrders")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("CanEditOrders")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("CanManageCustomers")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("CanManuallyConfirmOrders")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("CanPrintOrderSlip")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("CanViewReports")
                         .HasColumnType("bit");
 
                     b.Property<string>("ConcurrencyStamp")
@@ -1513,6 +1811,25 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Navigation("Branch");
 
                     b.Navigation("PosTerminal");
+                });
+
+            modelBuilder.Entity("CakeOrders.Domain.Entities.NotificationScheduleDispatch", b =>
+                {
+                    b.HasOne("CakeOrders.Domain.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CakeOrders.Domain.Entities.NotificationScheduleRule", "ScheduleRule")
+                        .WithMany()
+                        .HasForeignKey("ScheduleRuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+
+                    b.Navigation("ScheduleRule");
                 });
 
             modelBuilder.Entity("CakeOrders.Domain.Entities.Order", b =>

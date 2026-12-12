@@ -19,7 +19,8 @@ namespace CakeOrders.Web.Controllers;
 public sealed class BridgeController(
     CakeOrdersDbContext db,
     IOrderProductionRoutingService productionRouting,
-    IOptions<RahkaranOptions> rahkaranOptions) : ControllerBase
+    IOptions<RahkaranOptions> rahkaranOptions,
+    INotificationDispatcherService notificationDispatcher) : ControllerBase
 {
     [HttpGet("terminals/current")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -200,6 +201,14 @@ public sealed class BridgeController(
 
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        if (payment.Status == PaymentTransactionStatus.Succeeded)
+        {
+            if (payment.Purpose == PaymentPurpose.Deposit)
+                await notificationDispatcher.NotifyDepositPaidAsync(payment.OrderId, payment.Amount, cancellationToken);
+            if (payment.Order.Status == OrderStatus.Delivered)
+                await notificationDispatcher.NotifyOrderDeliveredAsync(payment.OrderId, cancellationToken);
+        }
 
         return Ok(new
         {

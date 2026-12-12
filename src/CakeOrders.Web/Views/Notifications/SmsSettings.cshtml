@@ -1,0 +1,143 @@
+@model CakeOrders.Web.ViewModels.Notifications.SmsSettingsViewModel
+@{
+    ViewData["Title"] = "تنظیمات ملی‌پیامک و رویدادهای پیامکی";
+}
+
+<div class="page-heading">
+    <div>
+        <span class="eyebrow">MELLIPAYAMAK SMS GATEWAY</span>
+        <h1>تنظیمات ملی‌پیامک و رویدادها</h1>
+        <p>اتصال پنل ملی‌پیامک و تنظیم متن پیامک خودکار برای رویدادهای ثبت سفارش، پرداخت بیعانه، تحویل و لغو</p>
+    </div>
+</div>
+
+<partial name="_NotificationsNav" />
+
+@if (TempData["Success"] is string ok)
+{
+    <div class="alert alert-success">@ok</div>
+}
+@if (TempData["Error"] is string err)
+{
+    <div class="alert alert-danger">@err</div>
+}
+
+<section class="form-panel">
+    <form asp-action="SmsSettings" method="post">
+        @Html.AntiForgeryToken()
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+
+        <h2>۱. اطلاعات اتصال به پنل ملی‌پیامک</h2>
+        <div class="form-grid">
+            <div class="form-field">
+                <label>وضعیت ارسال پیامک</label>
+                <label class="checkbox-field">
+                    <input asp-for="IsEnabled" type="checkbox" />
+                    ارسال پیامک از طریق ملی‌پیامک فعال باشد
+                </label>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="Username">نام کاربری ملی‌پیامک</label>
+                <input asp-for="Username" dir="ltr" autocomplete="off" />
+                <span asp-validation-for="Username"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="Password">رمز عبور ملی‌پیامک</label>
+                <input asp-for="Password" type="password" dir="ltr" autocomplete="new-password"
+                       placeholder="@(Model.HasExistingPassword ? "در صورت عدم تغییر خالی بگذارید" : "رمز عبور پنل ملی‌پیامک")" />
+                <span asp-validation-for="Password"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="FromNumber">شماره خط اختصاصی / فرستنده</label>
+                <input asp-for="FromNumber" dir="ltr" placeholder="5000..." />
+                <span asp-validation-for="FromNumber"></span>
+            </div>
+        </div>
+
+        <hr />
+        <h2>۲. پیامک‌های خودکار به مشتری در رویدادهای سفارش</h2>
+        <p class="text-muted">
+            متغیرهای قابل استفاده:
+            <code>{CustomerName}</code>، <code>{OrderNumber}</code>، <code>{OrderKind}</code>، <code>{DeliveryDate}</code>، <code>{DeliveryTime}</code>،
+            <code>{TotalAmount}</code>، <code>{DepositAmount}</code>، <code>{RemainingAmount}</code>، <code>{StoreTitle}</code>
+        </p>
+
+        <div class="sms-template-list">
+            <div class="sms-template-card">
+                <label class="checkbox-field">
+                    <input asp-for="SendOnOrderCreated" type="checkbox" />
+                    ارسال پیامک پس از ثبت سفارش
+                </label>
+                <textarea asp-for="OrderCreatedTemplate" rows="2"></textarea>
+                <span asp-validation-for="OrderCreatedTemplate"></span>
+            </div>
+
+            <div class="sms-template-card">
+                <label class="checkbox-field">
+                    <input asp-for="SendOnDepositPaid" type="checkbox" />
+                    ارسال پیامک پس از پرداخت بیعانه
+                </label>
+                <textarea asp-for="DepositPaidTemplate" rows="2"></textarea>
+                <span asp-validation-for="DepositPaidTemplate"></span>
+            </div>
+
+            <div class="sms-template-card">
+                <label class="checkbox-field">
+                    <input asp-for="SendOnReadyForDelivery" type="checkbox" />
+                    ارسال پیامک هنگام آماده تحویل شدن سفارش
+                </label>
+                <textarea asp-for="ReadyForDeliveryTemplate" rows="2"></textarea>
+                <span asp-validation-for="ReadyForDeliveryTemplate"></span>
+            </div>
+
+            <div class="sms-template-card">
+                <label class="checkbox-field">
+                    <input asp-for="SendOnDelivered" type="checkbox" />
+                    ارسال پیامک پس از تحویل سفارش به مشتری
+                </label>
+                <textarea asp-for="DeliveredTemplate" rows="2"></textarea>
+                <span asp-validation-for="DeliveredTemplate"></span>
+            </div>
+
+            <div class="sms-template-card">
+                <label class="checkbox-field">
+                    <input asp-for="SendOnCancelled" type="checkbox" />
+                    ارسال پیامک پس از لغو سفارش
+                </label>
+                <textarea asp-for="CancelledTemplate" rows="2"></textarea>
+                <span asp-validation-for="CancelledTemplate"></span>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">ذخیره تنظیمات ملی‌پیامک</button>
+        </div>
+    </form>
+</section>
+
+<section class="form-panel">
+    <h2>۳. آزمایش ارسال پیامک</h2>
+    <form asp-action="SendTestSms" method="post">
+        @Html.AntiForgeryToken()
+        <div class="form-grid">
+            <div class="form-field">
+                <label for="testPhone">شماره موبایل آزمایشی</label>
+                <input id="testPhone" name="testPhone" dir="ltr" placeholder="09123456789" required />
+            </div>
+            <div class="form-field">
+                <label for="testMessage">متن پیامک آزمایشی (اختیاری)</label>
+                <input id="testMessage" name="testMessage" placeholder="پیامک آزمایشی سامانه CakeOrders" />
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-secondary">ارسال پیامک آزمایشی</button>
+        </div>
+    </form>
+</section>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

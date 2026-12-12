@@ -1,0 +1,193 @@
+@model CakeOrders.Web.ViewModels.Notifications.NotificationScheduleFormViewModel
+@using CakeOrders.Domain.Entities
+@{
+    var isEdit = Model.Id.HasValue;
+    ViewData["Title"] = isEdit ? "ویرایش زمان‌بندی اعلان" : "ایجاد زمان‌بندی اعلان";
+}
+
+<div class="page-heading">
+    <div>
+        <span class="eyebrow">SCHEDULE RULE EDITOR</span>
+        <h1>@ViewData["Title"]</h1>
+        <p>تنظیم زمان اجرا، دریافت‌کنندگان، شماره‌های دلخواه و کانال‌های ارسال (پیامک ملی‌پیامک / نوتیفیکیشن سیستم)</p>
+    </div>
+    <a asp-action="Schedules" class="btn btn-secondary">بازگشت به زمان‌بندی‌ها</a>
+</div>
+
+<partial name="_NotificationsNav" />
+
+<section class="form-panel">
+    <div class="preset-bar">
+        <span>الگوهای آماده سریع:</span>
+        <button type="button" class="btn btn-light btn-sm" onclick="applyPreset('morning')">ابتدای روز (ساعت ۰۸:۰۰)</button>
+        <button type="button" class="btn btn-light btn-sm" onclick="applyPreset('4h')">۴ ساعت مانده به تحویل</button>
+        <button type="button" class="btn btn-light btn-sm" onclick="applyPreset('1h')">۱ ساعت مانده به تحویل</button>
+    </div>
+
+    <form asp-action="@(isEdit ? "EditSchedule" : "CreateSchedule")" asp-route-id="@Model.Id" method="post">
+        @Html.AntiForgeryToken()
+        @if (isEdit)
+        {
+            <input asp-for="Id" type="hidden" />
+        }
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+
+        <div class="form-grid">
+            <div class="form-field">
+                <label asp-for="Title">عنوان زمان‌بندی</label>
+                <input asp-for="Title" id="TitleInput" placeholder="مثال: یادآور ۴ ساعت مانده به تحویل" />
+                <span asp-validation-for="Title"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="TriggerType">نوع زمان‌بندی</label>
+                <select asp-for="TriggerType" id="TriggerTypeSelect">
+                    <option value="@((int)NotificationScheduleTriggerType.StartOfDay)">ابتدای روز (برای سفارش‌های تحویلی همان روز)</option>
+                    <option value="@((int)NotificationScheduleTriggerType.BeforeDelivery)">پیش از زمان تحویل</option>
+                </select>
+            </div>
+
+            <div class="form-field" id="DailyTimeGroup">
+                <label asp-for="DailyTime">ساعت اجرای روزانه (مثال: 08:00)</label>
+                <input asp-for="DailyTime" id="DailyTimeInput" dir="ltr" placeholder="08:00" />
+                <span asp-validation-for="DailyTime"></span>
+            </div>
+
+            <div class="form-field" id="BeforeDeliveryGroup">
+                <label asp-for="MinutesBeforeDelivery">فاصله مانده به تحویل (به دقیقه — ۶۰ = ۱ ساعت، ۲۴۰ = ۴ ساعت)</label>
+                <input asp-for="MinutesBeforeDelivery" id="MinutesBeforeInput" type="number" min="1" max="10080" />
+                <span asp-validation-for="MinutesBeforeDelivery"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="OrderKindFilter">فیلتر نوع سفارش</label>
+                <select asp-for="OrderKindFilter">
+                    <option value="">همه سفارش‌ها (کیک تولد و شیرینی)</option>
+                    <option value="@((int)OrderKind.BirthdayCake)">فقط کیک تولد</option>
+                    <option value="@((int)OrderKind.Sweets)">فقط شیرینی</option>
+                </select>
+            </div>
+
+            <div class="form-field">
+                <label>وضعیت</label>
+                <label class="checkbox-field">
+                    <input asp-for="IsEnabled" type="checkbox" />
+                    این زمان‌بندی فعال باشد
+                </label>
+            </div>
+        </div>
+
+        <div class="permissions-panel">
+            <h3>دریافت‌کنندگان</h3>
+            <div class="permissions-grid">
+                <label class="checkbox-field">
+                    <input asp-for="NotifyOrderCreator" type="checkbox" />
+                    کارشناس سفارش (ثبت‌کننده سفارش)
+                </label>
+                <label class="checkbox-field">
+                    <input asp-for="NotifyOrderManagers" type="checkbox" />
+                    مسئولین سفارشات
+                </label>
+                <label class="checkbox-field">
+                    <input asp-for="NotifyAssignedWorkshopManager" type="checkbox" />
+                    مسئول کارگاهی که سفارش را در دست دارد
+                </label>
+                <label class="checkbox-field">
+                    <input asp-for="NotifyCustomer" type="checkbox" />
+                    مشتری سفارش
+                </label>
+                <label class="checkbox-field">
+                    <input asp-for="NotifyAdmins" type="checkbox" />
+                    مدیران سیستم
+                </label>
+            </div>
+
+            <div class="form-field" style="margin-top:12px;">
+                <label asp-for="CustomPhoneNumbers">شماره‌های تماس دلخواه (با ویرگول یا خط جدید جدا کنید)</label>
+                <textarea asp-for="CustomPhoneNumbers" rows="2" dir="ltr" placeholder="09123456789, 09141234567"></textarea>
+                <span asp-validation-for="CustomPhoneNumbers"></span>
+            </div>
+        </div>
+
+        <div class="permissions-panel">
+            <h3>کانال‌های ارسال</h3>
+            <div class="permissions-grid">
+                <label class="checkbox-field">
+                    <input asp-for="SendSms" type="checkbox" />
+                    ارسال پیامک (از طریق ملی‌پیامک)
+                </label>
+                <label class="checkbox-field">
+                    <input asp-for="SendInAppNotification" type="checkbox" />
+                    ارسال نوتیفیکیشن داخل سامانه
+                </label>
+            </div>
+        </div>
+
+        <div class="form-field form-field-full" style="margin-top:16px;">
+            <label asp-for="MessageTemplate">متن پیام</label>
+            <textarea asp-for="MessageTemplate" id="MessageTemplateInput" rows="3"></textarea>
+            <span asp-validation-for="MessageTemplate"></span>
+            <small>
+                متغیرهای قابل استفاده:
+                <code>{OrderNumber}</code> شماره سفارش،
+                <code>{OrderKind}</code> نوع سفارش،
+                <code>{CustomerName}</code> نام مشتری،
+                <code>{CustomerPhone}</code> موبایل مشتری،
+                <code>{DeliveryDate}</code> تاریخ تحویل،
+                <code>{DeliveryTime}</code> ساعت تحویل،
+                <code>{WorkshopNames}</code> نام کارگاه‌ها،
+                <code>{RemainingAmount}</code> مانده حساب،
+                <code>{StoreTitle}</code> نام فروشگاه
+            </small>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">ذخیره زمان‌بندی</button>
+        </div>
+    </form>
+</section>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        (function () {
+            const triggerSelect = document.getElementById('TriggerTypeSelect');
+            const dailyGroup = document.getElementById('DailyTimeGroup');
+            const beforeGroup = document.getElementById('BeforeDeliveryGroup');
+
+            function syncVisibility() {
+                const isStartOfDay = triggerSelect.value === '1';
+                dailyGroup.style.display = isStartOfDay ? '' : 'none';
+                beforeGroup.style.display = isStartOfDay ? 'none' : '';
+            }
+
+            triggerSelect.addEventListener('change', syncVisibility);
+            syncVisibility();
+
+            window.applyPreset = function (kind) {
+                const title = document.getElementById('TitleInput');
+                const daily = document.getElementById('DailyTimeInput');
+                const mins = document.getElementById('MinutesBeforeInput');
+                const msg = document.getElementById('MessageTemplateInput');
+
+                if (kind === 'morning') {
+                    triggerSelect.value = '1';
+                    daily.value = '08:00';
+                    title.value = 'یادآور ابتدای روز سفارش‌های تحویلی امروز';
+                    msg.value = 'سفارش {OrderNumber} ({OrderKind}) مربوط به {CustomerName} امروز ساعت {DeliveryTime} موعد تحویل دارد. کارگاه: {WorkshopNames}';
+                } else if (kind === '4h') {
+                    triggerSelect.value = '2';
+                    mins.value = '240';
+                    title.value = 'یادآور ۴ ساعت مانده به تحویل';
+                    msg.value = 'هشدار: ۴ ساعت تا زمان تحویل سفارش {OrderNumber} ({OrderKind}) باقی مانده است. ساعت تحویل: {DeliveryTime} - کارگاه: {WorkshopNames}';
+                } else if (kind === '1h') {
+                    triggerSelect.value = '2';
+                    mins.value = '60';
+                    title.value = 'هشدار ۱ ساعت مانده به تحویل';
+                    msg.value = 'فوری: فقط ۱ ساعت تا تحویل سفارش {OrderNumber} ({CustomerName}) ساعت {DeliveryTime} باقی مانده است. کارگاه: {WorkshopNames}';
+                }
+                syncVisibility();
+            };
+        })();
+    </script>
+}

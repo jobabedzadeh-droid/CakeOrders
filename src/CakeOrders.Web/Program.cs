@@ -11,8 +11,16 @@ using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<CakeOrders.Web.Services.IUserPermissionService, CakeOrders.Web.Services.UserPermissionService>();
 builder.Services.AddScoped<CakeOrders.Web.Services.IUserNotificationService, CakeOrders.Web.Services.UserNotificationService>();
 builder.Services.AddScoped<CakeOrders.Web.Services.IOrderProductionRoutingService, CakeOrders.Web.Services.OrderProductionRoutingService>();
+builder.Services.AddHttpClient<CakeOrders.Web.Services.IMelliPayamakClient, CakeOrders.Web.Services.MelliPayamakClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(20);
+});
+builder.Services.AddScoped<CakeOrders.Web.Services.INotificationDispatcherService, CakeOrders.Web.Services.NotificationDispatcherService>();
+builder.Services.AddHostedService<CakeOrders.Web.Services.NotificationSchedulerWorker>();
 
 builder.Services.AddControllersWithViews();
 builder.Services.AddDbContext<CakeOrdersDbContext>(options =>
@@ -139,6 +147,7 @@ builder.Services
         options.SignIn.RequireConfirmedAccount = false;
     })
     .AddEntityFrameworkStores<CakeOrdersDbContext>()
+    .AddClaimsPrincipalFactory<AppClaimsPrincipalFactory>()
     .AddDefaultTokenProviders();
 
 // SadadBridge uses a separate header-based scheme. The Identity cookie remains
@@ -225,6 +234,15 @@ if (args.Any(x =>
 {
     await AdminBootstrapper.RunAsync(app.Services);
     return;
+}
+
+try
+{
+    await AdminBootstrapper.EnsureRolesAsync(app.Services);
+}
+catch
+{
+    // Ignore role seeding errors when running EF design-time tools against an unmigrated database.
 }
 
 app.Run();

@@ -1,9 +1,12 @@
 @model CakeOrders.Web.ViewModels.Customers.CustomerIndexViewModel
 @using CakeOrders.Web.Helpers
 
+@inject CakeOrders.Web.Services.IUserPermissionService PermissionService
 @{
     ViewData["Title"] = "مدیریت مشتریان";
-    var isAdmin = User.IsInRole("Admin");
+    var perms = await PermissionService.GetCurrentAsync();
+    var isAdmin = perms.IsAdmin || perms.IsOrderManager;
+    var canManage = perms.CanManageCustomers;
 }
 
 <div class="page-heading">
@@ -14,9 +17,12 @@
     </div>
 
     <div class="hero-actions">
-        @if (isAdmin)
+        @if (canManage)
         {
             <a class="btn btn-light" asp-action="Add">＋ افزودن مشتری جدید</a>
+        }
+        @if (isAdmin)
+        {
             @if (Model.UnlinkedCount > 0)
             {
                 <form asp-action="PushUnlinkedToRahkaran"

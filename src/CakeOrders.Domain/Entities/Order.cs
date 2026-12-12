@@ -58,6 +58,9 @@ public sealed class Order
     public long? ReferrerId { get; set; }
     public Referrer? Referrer { get; set; }
     public string? RejectionReason { get; set; }
+    public string? CancellationReason { get; set; }
+    public DateTime? CancelledAtUtc { get; set; }
+    public string? CancelledByUserId { get; set; }
     public string? RahkaranCustomerId { get; set; }
     public string? RahkaranSalesRequestId { get; set; }
     public string? RahkaranReceiptId { get; set; }

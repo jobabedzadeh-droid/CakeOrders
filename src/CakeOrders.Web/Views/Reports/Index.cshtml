@@ -1,0 +1,315 @@
+@model CakeOrders.Web.ViewModels.Reports.ReportsViewModel
+@using CakeOrders.Domain.Entities
+@using CakeOrders.Web.Helpers
+@{
+    ViewData["Title"] = "گزارش‌ها و تحلیل سفارش‌ها";
+}
+
+<div class="page-heading no-print">
+    <div>
+        <span class="eyebrow">SALES &amp; OPERATIONS REPORTS</span>
+        <h1>گزارش‌ها و عملکرد سفارش‌ها</h1>
+        <p>تحلیل فروش، بیعانه‌ها، وضعیت تولید و عملکرد کارشناسان در بازه انتخابی</p>
+    </div>
+    <div class="hero-actions">
+        <a asp-action="ExportCsv"
+           asp-route-fromDate="@Model.FromDate.ToString("yyyy-MM-dd")"
+           asp-route-toDate="@Model.ToDate.ToString("yyyy-MM-dd")"
+           asp-route-branchId="@Model.BranchId"
+           asp-route-kind="@Model.Kind"
+           asp-route-status="@Model.Status"
+           asp-route-createdByUserId="@Model.CreatedByUserId"
+           class="btn btn-secondary">خروجی اکسل (CSV)</a>
+        <button type="button" class="btn btn-primary" onclick="window.print()">چاپ گزارش</button>
+    </div>
+</div>
+
+<section class="form-panel no-print">
+    <form method="get" asp-action="Index">
+        <div class="form-grid">
+            <div class="form-field">
+                <label for="fromDateDisplay">از تاریخ ثبت (شمسی)</label>
+                <input type="text"
+                       id="fromDateDisplay"
+                       class="jalali-date"
+                       value="@PersianDateTime.FormatDate(Model.FromDate)"
+                       autocomplete="off" />
+                <input type="hidden" id="fromDate" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" />
+            </div>
+
+            <div class="form-field">
+                <label for="toDateDisplay">تا تاریخ ثبت (شمسی)</label>
+                <input type="text"
+                       id="toDateDisplay"
+                       class="jalali-date"
+                       value="@PersianDateTime.FormatDate(Model.ToDate)"
+                       autocomplete="off" />
+                <input type="hidden" id="toDate" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" />
+            </div>
+
+            <div class="form-field">
+                <label for="branchId">شعبه تولید</label>
+                <select id="branchId" name="branchId" asp-items="Model.Branches">
+                    <option value="">همه شعب</option>
+                </select>
+            </div>
+
+            <div class="form-field">
+                <label for="kind">نوع سفارش</label>
+                <select id="kind" name="kind">
+                    <option value="">همه سفارش‌ها</option>
+                    <option value="@((int)OrderKind.BirthdayCake)" selected="@(Model.Kind == OrderKind.BirthdayCake)">کیک تولد</option>
+                    <option value="@((int)OrderKind.Sweets)" selected="@(Model.Kind == OrderKind.Sweets)">شیرینی</option>
+                </select>
+            </div>
+
+            <div class="form-field">
+                <label for="status">وضعیت</label>
+                <select id="status" name="status">
+                    <option value="">همه وضعیت‌ها</option>
+                    @foreach (var s in Enum.GetValues<OrderStatus>())
+                    {
+                        <option value="@((int)s)" selected="@(Model.Status == s)">@StatusText(s)</option>
+                    }
+                </select>
+            </div>
+
+            <div class="form-field">
+                <label for="createdByUserId">ثبت‌کننده (کارشناس)</label>
+                <select id="createdByUserId" name="createdByUserId" asp-items="Model.Operators">
+                    <option value="">همه کاربران</option>
+                </select>
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">نمایش گزارش</button>
+            <a asp-action="Index" class="btn btn-light">بازنشانی فیلتر</a>
+        </div>
+    </form>
+</section>
+
+<div class="dashboard-metrics">
+    <article class="metric">
+        <span>کل سفارش‌ها</span>
+        <strong>@Model.TotalOrders.ToString("N0")</strong>
+        <small>از @PersianDateTime.FormatDate(Model.FromDate) تا @PersianDateTime.FormatDate(Model.ToDate)</small>
+    </article>
+    <article class="metric">
+        <span>سفارش‌های فعال</span>
+        <strong>@Model.ActiveOrders.ToString("N0")</strong>
+        <small>لغو/رد نشده</small>
+    </article>
+    <article class="metric">
+        <span>سفارش‌های لغوشده</span>
+        <strong>@Model.CancelledOrders.ToString("N0")</strong>
+        <small>تعداد لغو در بازه</small>
+    </article>
+    <article class="metric">
+        <span>فروش کل (ریال)</span>
+        <strong>@Model.TotalSales.ToString("N0")</strong>
+        <small>سفارش‌های فعال</small>
+    </article>
+    <article class="metric">
+        <span>کل دریافتی (ریال)</span>
+        <strong>@Model.TotalPaid.ToString("N0")</strong>
+        <small>بیعانه: @Model.TotalDeposits.ToString("N0")</small>
+    </article>
+    <article class="metric">
+        <span>مانده مطالبات (ریال)</span>
+        <strong>@Model.RemainingAmount.ToString("N0")</strong>
+        <small>مبلغ باقیمانده از مشتریان</small>
+    </article>
+</div>
+
+<div class="report-split-grid">
+    <section class="form-panel">
+        <h2>تفکیک بر اساس وضعیت</h2>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>وضعیت</th>
+                        <th>تعداد</th>
+                        <th>جمع مبلغ (ریال)</th>
+                        <th>دریافت‌شده (ریال)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.StatusBreakdown)
+                    {
+                        <tr>
+                            <td>@item.Title</td>
+                            <td>@item.OrderCount.ToString("N0")</td>
+                            <td>@item.TotalAmount.ToString("N0")</td>
+                            <td>@item.PaidAmount.ToString("N0")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="form-panel">
+        <h2>تفکیک بر اساس شعبه</h2>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>شعبه</th>
+                        <th>تعداد سفارش</th>
+                        <th>جمع فروش (ریال)</th>
+                        <th>دریافت‌شده (ریال)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.BranchBreakdown)
+                    {
+                        <tr>
+                            <td>@item.Title</td>
+                            <td>@item.OrderCount.ToString("N0")</td>
+                            <td>@item.TotalAmount.ToString("N0")</td>
+                            <td>@item.PaidAmount.ToString("N0")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="form-panel">
+        <h2>عملکرد کارشناسان سفارش</h2>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>نام و نام خانوادگی</th>
+                        <th>تعداد سفارش</th>
+                        <th>جمع فروش (ریال)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.SpecialistBreakdown)
+                    {
+                        <tr>
+                            <td>@item.Title</td>
+                            <td>@item.OrderCount.ToString("N0")</td>
+                            <td>@item.TotalAmount.ToString("N0")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="form-panel">
+        <h2>پرفروش‌ترین اقلام شیرینی</h2>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>نام محصول</th>
+                        <th>تعداد ردیف</th>
+                        <th>جمع مبلغ (ریال)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.ProductBreakdown)
+                    {
+                        <tr>
+                            <td>@item.Title</td>
+                            <td>@item.OrderCount.ToString("N0")</td>
+                            <td>@item.TotalAmount.ToString("N0")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+<section class="form-panel">
+    <h2>فهرست سفارش‌های بازه گزارش (@Model.Orders.Count.ToString("N0"))</h2>
+    @if (Model.Orders.Count == 0)
+    {
+        <p class="empty-state">سفارشی در این بازه پیدا نشد.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>شماره سفارش</th>
+                        <th>تاریخ ثبت</th>
+                        <th>تحویل</th>
+                        <th>نوع</th>
+                        <th>مشتری</th>
+                        <th>شعبه</th>
+                        <th>ثبت‌کننده</th>
+                        <th>وضعیت</th>
+                        <th>مبلغ کل</th>
+                        <th>پرداخت‌شده</th>
+                        <th>مانده</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var o in Model.Orders)
+                    {
+                        <tr>
+                            <td><a asp-controller="Orders" asp-action="Details" asp-route-id="@o.Id"><b>@o.OrderNumber</b></a></td>
+                            <td>@PersianDateTime.Format(o.CreatedAtUtc)</td>
+                            <td>@PersianDateTime.Format(o.DeliveryAt)</td>
+                            <td>@(o.Kind == OrderKind.BirthdayCake ? "کیک تولد" : "شیرینی")</td>
+                            <td>@o.CustomerName <small>@o.CustomerPhone</small></td>
+                            <td>@o.BranchName</td>
+                            <td>@o.CreatorName</td>
+                            <td>@StatusText(o.Status)</td>
+                            <td>@o.FinalAmount.ToString("N0")</td>
+                            <td>@o.PaidAmount.ToString("N0")</td>
+                            <td>@o.RemainingAmount.ToString("N0")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@functions {
+    static string StatusText(OrderStatus status) => status switch
+    {
+        OrderStatus.PendingReview => "در انتظار بررسی",
+        OrderStatus.Confirmed => "تأیید شده",
+        OrderStatus.SentToWorkshop => "ارسال‌شده به کارگاه",
+        OrderStatus.Rejected => "رد شده",
+        OrderStatus.InProduction => "در حال تولید",
+        OrderStatus.ReadyForDelivery => "آماده تحویل",
+        OrderStatus.Delivered => "تحویل شده",
+        OrderStatus.Cancelled => "لغو شده",
+        _ => "نامشخص"
+    };
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            if (!window.jQuery || !jQuery.fn.persianDatepicker) return;
+            function initPicker(displayId, hiddenId) {
+                const display = document.getElementById(displayId);
+                const hidden = document.getElementById(hiddenId);
+                if (!display || !hidden) return;
+                jQuery(display).persianDatepicker({
+                    format: 'YYYY/MM/DD',
+                    autoClose: true,
+                    initialValue: false,
+                    onSelect: function (unix) {
+                        const d = new Date(unix);
+                        hidden.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                    }
+                });
+            }
+            initPicker('fromDateDisplay', 'fromDate');
+            initPicker('toDateDisplay', 'toDate');
+        })();
+    </script>
+}
