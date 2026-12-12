@@ -257,8 +257,8 @@
                     {
                         <tr>
                             <td><a asp-controller="Orders" asp-action="Details" asp-route-id="@o.Id"><b>@o.OrderNumber</b></a></td>
-                            <td>@PersianDateTime.Format(o.CreatedAtUtc)</td>
-                            <td>@PersianDateTime.Format(o.DeliveryAt)</td>
+                            <td>@PersianDateTime.FormatUtc(o.CreatedAtUtc)</td>
+                            <td>@PersianDateTime.FormatUtc(o.DeliveryAt)</td>
                             <td>@(o.Kind == OrderKind.BirthdayCake ? "کیک تولد" : "شیرینی")</td>
                             <td>@o.CustomerName <small>@o.CustomerPhone</small></td>
                             <td>@o.BranchName</td>

@@ -62,8 +62,8 @@ public sealed class ReportsController(
             var statusText = GetStatusText(row.Status);
             sb.AppendLine(string.Join(",",
                 EscapeCsv(row.OrderNumber),
-                EscapeCsv(PersianDateTime.Format(row.CreatedAtUtc)),
-                EscapeCsv(PersianDateTime.Format(row.DeliveryAt)),
+                EscapeCsv(PersianDateTime.FormatUtc(row.CreatedAtUtc)),
+                EscapeCsv(PersianDateTime.FormatUtc(row.DeliveryAt)),
                 EscapeCsv(kindText),
                 EscapeCsv(statusText),
                 EscapeCsv(row.CustomerName),

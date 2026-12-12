@@ -1,6 +1,17 @@
 @using CakeOrders.Web.Helpers
 @inject CakeOrders.Web.Services.IUserPermissionService PermissionService
 @{
+    var currentController = ViewContext.RouteData.Values["controller"]?.ToString();
+    var currentAction = ViewContext.RouteData.Values["action"]?.ToString();
+    bool matches(string controller, string? action = null) =>
+        string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase) &&
+        (action is null || string.Equals(currentAction, action, StringComparison.OrdinalIgnoreCase));
+    var isNewOrder = matches("Orders", "Create") || matches("Orders", "CreateBirthdayCake") || matches("Orders", "CreateSweets");
+    var isOrderSettings = matches("OrderNumberSettings") || matches("PrintSettings") ||
+        (matches("Notifications") && !matches("Notifications", "Index"));
+    var isSystemSettings = matches("Branches") || matches("Workshops") || matches("Products") ||
+        matches("ProductCategories") || matches("CashRegisters") || matches("PosTerminals") ||
+        matches("RahkaranSettings") || matches("RahkaranReceipts") || matches("RahkaranSalesTest");
     var perms = await PermissionService.GetCurrentAsync();
     var displayName = perms.IsAuthenticated ? perms.DisplayName : User.GetDisplayName();
     var displayInitial = string.IsNullOrWhiteSpace(displayName) ? "ک" : displayName[0].ToString();
@@ -13,182 +24,167 @@
     <title>@ViewData["Title"] - CakeOrders</title>
     <link rel="stylesheet" href="~/lib/persian-datepicker/dist/css/persian-datepicker.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/workspace.css" asp-append-version="true" />
 </head>
-<body>
-    <aside class="sidebar no-print">
-        <div class="brand"><span class="brand-mark">✿</span><div><b>CakeOrders</b><small>سامانه مدیریت سفارش</small></div></div>
-        <div class="nav-caption">منوی اصلی</div>
-        <a class="nav-link" asp-controller="Home" asp-action="Index">▦ <span>داشبورد</span></a>
-        <a class="nav-link" asp-controller="Orders" asp-action="Index">▤ <span>همه سفارش‌ها</span></a>
-        @if (!perms.IsWorkshopMember)
-        {
-            <a class="nav-link" asp-controller="Orders" asp-action="Create">＋ <span>ثبت سفارش جدید</span></a>
-            <a class="nav-link" asp-controller="Customers" asp-action="Index"><icon name="user-round" /> <span>مشتریان</span></a>
-        }
-        else
-        {
-            <a class="nav-link" asp-controller="WorkshopPanel" asp-action="Index">▧ <span>پنل کارگاه</span></a>
-        }
-        <a class="nav-link" asp-controller="Notifications" asp-action="Index">
-            ♢ <span>اعلان‌های من</span>
-            <span id="navUnreadBadge" class="nav-unread-badge" hidden>0</span>
-        </a>
-        @if (perms.CanViewReports)
-        {
-            <a class="nav-link" asp-controller="Reports" asp-action="Index">▥ <span>گزارش‌ها</span></a>
-        }
+<body class="workspace-body" data-unread-url="@Url.Action("UnreadCount", "Notifications")">
+    <a class="skip-link" href="#workspace-content">رفتن به محتوای اصلی</a>
+    <aside class="workspace-sidebar no-print" id="workspace-sidebar" aria-label="منوی سامانه">
+        <div class="workspace-sidebar-header">
+            <partial name="_WorkspaceBrand" />
+            <button type="button" class="workspace-icon-button workspace-nav-close" aria-label="بستن منو" data-nav-close>
+                <icon name="x" />
+            </button>
+        </div>
 
-        @if (perms.CanManageUsers || perms.CanManageSettings)
-        {
-            <div class="nav-caption">مدیریت سفارشات و اعلان‌ها</div>
-            @if (perms.CanManageUsers)
+        <nav class="workspace-nav" aria-label="مسیرهای اصلی">
+            <p class="workspace-nav-label">فضای کاری</p>
+            <a class="nav-link" aria-current="@(matches("Home") ? "page" : null)" asp-controller="Home" asp-action="Index">
+                <icon name="dashboard" /> <span>داشبورد</span>
+            </a>
+            <a class="nav-link" aria-current="@(matches("Orders") && !isNewOrder ? "page" : null)" asp-controller="Orders" asp-action="Index">
+                <icon name="clipboard" /> <span>سفارش‌ها</span>
+            </a>
+            @if (!perms.IsWorkshopMember)
             {
-                <a asp-controller="UserManagement" asp-action="Index" class="nav-link">
-                    <span>♙</span>
-                    <span>مدیریت کاربران و دسترسی‌ها</span>
-                </a>
+            <a class="nav-link" aria-current="@(isNewOrder ? "page" : null)" asp-controller="Orders" asp-action="Create">
+                <icon name="plus" /> <span>ثبت سفارش</span>
+            </a>
+            <a class="nav-link" aria-current="@(matches("Customers") ? "page" : null)" asp-controller="Customers" asp-action="Index">
+                <icon name="user-round" /> <span>مشتریان</span>
+            </a>
             }
-            @if (perms.CanManageSettings)
+            else
             {
-                <a class="nav-link" asp-controller="OrderNumberSettings" asp-action="Index">
-                    <span>#</span>
-                    <span>قالب شمارهٔ سفارش</span>
-                </a>
-                <a class="nav-link" asp-controller="PrintSettings" asp-action="Index">
-                    <span>⎙</span>
-                    <span>تنظیمات چاپ برگه سفارش</span>
-                </a>
-                <a class="nav-link" asp-controller="Notifications" asp-action="Schedules">
-                    <span>◷</span>
-                    <span>زمان‌بندی اعلان و پیامک</span>
-                </a>
-                <a class="nav-link" asp-controller="Notifications" asp-action="SmsSettings">
-                    <span>✉</span>
-                    <span>تنظیمات ملی‌پیامک</span>
-                </a>
-                <a class="nav-link" asp-controller="Notifications" asp-action="SmsLogs">
-                    <span>☰</span>
-                    <span>گزارش پیامک‌ها</span>
-                </a>
+            <a class="nav-link" aria-current="@(matches("WorkshopPanel") ? "page" : null)" asp-controller="WorkshopPanel" asp-action="Index">
+                <icon name="factory" /> <span>پنل کارگاه</span>
+            </a>
             }
-        }
+            <a class="nav-link" aria-current="@(matches("Notifications", "Index") ? "page" : null)" asp-controller="Notifications" asp-action="Index">
+                <icon name="bell" /> <span>اعلان‌ها</span>
+                <span id="navUnreadBadge" class="nav-unread-badge" hidden>0</span>
+            </a>
+            @if (perms.CanViewReports)
+            {
+            <a class="nav-link" aria-current="@(matches("Reports") ? "page" : null)" asp-controller="Reports" asp-action="Index">
+                <icon name="chart" /> <span>گزارش‌ها</span>
+            </a>
+            }
 
-        @if (perms.IsAdmin)
-        {
-            <div class="nav-caption">تنظیمات پایه و راهکاران</div>
-            <a class="nav-link" asp-controller="Branches" asp-action="Index">
-                <icon name="building-2" />
-                <span>مدیریت شعب</span>
+            @if (perms.CanManageUsers || perms.CanManageSettings)
+            {
+                <p class="workspace-nav-label">مدیریت</p>
+                @if (perms.CanManageUsers)
+                {
+            <a class="nav-link" aria-current="@(matches("UserManagement") ? "page" : null)" asp-controller="UserManagement" asp-action="Index">
+                <icon name="users" /> <span>کاربران و دسترسی‌ها</span>
             </a>
-            <a class="nav-link" asp-controller="Workshops" asp-action="Index">
-                <icon name="users" />
-                <span>مدیریت کارگاه‌ها</span>
+                }
+                @if (perms.CanManageSettings)
+                {
+                    <details class="workspace-nav-group" open="@(isOrderSettings ? "open" : null)">
+                        <summary><icon name="settings" /><span>تنظیمات سفارش و اعلان</span><icon name="chevron-down" size="xs" /></summary>
+                        <div class="workspace-nav-group-links">
+            <a class="nav-link" aria-current="@(matches("OrderNumberSettings", "Index") ? "page" : null)" asp-controller="OrderNumberSettings" asp-action="Index">
+                <icon name="hash" /> <span>قالب شمارهٔ سفارش</span>
             </a>
-            <a class="nav-link" asp-controller="Products" asp-action="Index">
-                <icon name="package" />
-                <span>مدیریت محصولات</span>
+            <a class="nav-link" aria-current="@(matches("PrintSettings", "Index") ? "page" : null)" asp-controller="PrintSettings" asp-action="Index">
+                <icon name="printer" /> <span>چاپ برگه سفارش</span>
             </a>
-            <a class="nav-link" asp-controller="ProductCategories" asp-action="Index">
-                <icon name="layers" />
-                <span>مدیریت گروه‌های محصولات</span>
+            <a class="nav-link" aria-current="@(matches("Notifications", "Schedules") || matches("Notifications", "CreateSchedule") || matches("Notifications", "EditSchedule") ? "page" : null)" asp-controller="Notifications" asp-action="Schedules">
+                <icon name="calendar" /> <span>زمان‌بندی اعلان‌ها</span>
             </a>
-            <a class="nav-link" asp-controller="CashRegisters" asp-action="Index">
-                <icon name="calculator" />
-                <span>مدیریت صندوق‌ها</span>
+            <a class="nav-link" aria-current="@(matches("Notifications", "SmsSettings") ? "page" : null)" asp-controller="Notifications" asp-action="SmsSettings">
+                <icon name="mail" /> <span>تنظیمات ملی‌پیامک</span>
             </a>
-            <a class="nav-link" asp-controller="PosTerminals" asp-action="Index">
-                <icon name="credit-card" />
-                <span>دستگاه‌های کارت‌خوان</span>
+            <a class="nav-link" aria-current="@(matches("Notifications", "SmsLogs") ? "page" : null)" asp-controller="Notifications" asp-action="SmsLogs">
+                <icon name="receipt-text" /> <span>گزارش پیامک‌ها</span>
             </a>
-            <a class="nav-link" asp-controller="RahkaranSettings" asp-action="Index">
-                <icon name="plug-zap" />
-                <span>تنظیمات راهکاران</span>
-            </a>
-            <a class="nav-link" asp-controller="RahkaranReceipts" asp-action="Index">
-                <icon name="receipt-text" />
-                <span>رسیدهای راهکاران</span>
-            </a>
-        }
+                        </div>
+                    </details>
+                }
+            }
 
-        <div class="nav-caption">در حال توسعه</div>
-        <a class="nav-link" href="#" aria-disabled="true">◷ <span>سفارش‌های آنلاین</span></a>
-        <div class="sidebar-bottom">CakeOrders<br />دسترسی‌ها بر اساس نقش و مجوزهای حساب کاربری کنترل می‌شود.</div>
+            @if (perms.IsAdmin)
+            {
+                <details class="workspace-nav-group" open="@(isSystemSettings ? "open" : null)">
+                    <summary><icon name="building-2" /><span>تنظیمات پایه و راهکاران</span><icon name="chevron-down" size="xs" /></summary>
+                    <div class="workspace-nav-group-links">
+            <a class="nav-link" aria-current="@(matches("Branches") ? "page" : null)" asp-controller="Branches" asp-action="Index">
+                <icon name="building-2" /> <span>شعب</span>
+            </a>
+            <a class="nav-link" aria-current="@(matches("Workshops") ? "page" : null)" asp-controller="Workshops" asp-action="Index">
+                <icon name="factory" /> <span>کارگاه‌ها</span>
+            </a>
+            <a class="nav-link" aria-current="@(matches("Products") ? "page" : null)" asp-controller="Products" asp-action="Index">
+                <icon name="package" /> <span>محصولات</span>
+            </a>
+            <a class="nav-link" aria-current="@(matches("ProductCategories") ? "page" : null)" asp-controller="ProductCategories" asp-action="Index">
+                <icon name="layers" /> <span>گروه‌های محصولات</span>
+            </a>
+            <a class="nav-link" aria-current="@(matches("CashRegisters") ? "page" : null)" asp-controller="CashRegisters" asp-action="Index">
+                <icon name="calculator" /> <span>صندوق‌ها</span>
+            </a>
+            <a class="nav-link" aria-current="@(matches("PosTerminals") ? "page" : null)" asp-controller="PosTerminals" asp-action="Index">
+                <icon name="credit-card" /> <span>دستگاه‌های کارت‌خوان</span>
+            </a>
+            <a class="nav-link" aria-current="@(matches("RahkaranSettings") ? "page" : null)" asp-controller="RahkaranSettings" asp-action="Index">
+                <icon name="plug-zap" /> <span>تنظیمات راهکاران</span>
+            </a>
+            <a class="nav-link" aria-current="@(matches("RahkaranReceipts") ? "page" : null)" asp-controller="RahkaranReceipts" asp-action="Index">
+                <icon name="receipt-text" /> <span>رسیدهای راهکاران</span>
+            </a>
+                    </div>
+                </details>
+            }
+        </nav>
+
+        <div class="workspace-sidebar-footer">
+            <span class="workspace-avatar">@displayInitial</span>
+            <div><strong>@displayName</strong><small>@perms.RoleTitle</small></div>
+        </div>
     </aside>
+    <button class="workspace-backdrop no-print" type="button" aria-label="بستن منوی سامانه" tabindex="-1" hidden data-nav-close></button>
 
-    <main class="main">
+    <main class="main" id="workspace-main">
         <header class="topbar no-print">
-            <span>
-                پنل مدیریت / <b>@ViewData["Title"]</b>
-            </span>
+            <div class="workspace-topbar-context">
+                <button type="button" class="workspace-icon-button workspace-nav-toggle" aria-label="باز کردن منو"
+                        aria-controls="workspace-sidebar" aria-expanded="false" id="workspace-nav-toggle">
+                    <icon name="menu" />
+                </button>
+                <b>@ViewData["Title"]</b>
+            </div>
             <div class="topbar-right">
-                <a asp-controller="Notifications" asp-action="Index" class="topbar-notif-btn" title="اعلان‌های من">
-                    <span>🔔</span>
+                <a asp-controller="Notifications" asp-action="Index" class="topbar-notif-btn workspace-icon-button"
+                   aria-label="اعلان‌های من" title="اعلان‌های من">
+                    <icon name="bell" />
                     <span id="topUnreadBadge" class="nav-unread-badge" hidden>0</span>
                 </a>
                 <details class="account-menu">
-                    <summary class="operator">
-                        <i>@displayInitial</i>
-                        <span>@displayName</span>
+                    <summary class="operator" aria-label="حساب کاربری @displayName">
+                        <span class="workspace-avatar">@displayInitial</span>
+                        <span class="workspace-account-name">@displayName</span>
                         <icon name="chevron-down" size="xs" />
                     </summary>
                     <div class="account-dropdown">
-                        <div class="account-info">
-                            <strong>@displayName</strong>
-                            <small>@perms.RoleTitle</small>
-                        </div>
-                        <a asp-controller="AdminAuth" asp-action="Profile">
-                            <icon name="user-round" size="sm" />
-                            پروفایل من
-                        </a>
-                        <a asp-controller="AdminAuth" asp-action="ChangePassword">
-                            تغییر رمز عبور
-                        </a>
+                        <div class="account-info"><strong>@displayName</strong><small>@perms.RoleTitle</small></div>
+                        <a asp-controller="AdminAuth" asp-action="Profile"><icon name="user-round" size="sm" />پروفایل من</a>
+                        <a asp-controller="AdminAuth" asp-action="ChangePassword"><icon name="key" size="sm" />تغییر رمز عبور</a>
                         <form asp-controller="AdminAuth" asp-action="Logout" method="post">
                             @Html.AntiForgeryToken()
-                            <button type="submit">
-                                <icon name="log-out" size="sm" />
-                                خروج از سامانه
-                            </button>
+                            <button type="submit"><icon name="log-out" size="sm" />خروج از سامانه</button>
                         </form>
                     </div>
                 </details>
             </div>
         </header>
-        <div class="content">@RenderBody()</div>
-        <footer class="no-print">CakeOrders · سامانه مدیریت سفارش قنادی</footer>
+        <div class="content" id="workspace-content" tabindex="-1">@RenderBody()</div>
     </main>
 
+    <script src="~/js/workspace.js" asp-append-version="true"></script>
     <script src="~/lib/jquery/jquery.min.js"></script>
     <script src="~/lib/persian-date/dist/persian-date.min.js"></script>
     <script src="~/lib/persian-datepicker/dist/js/persian-datepicker.min.js"></script>
-    <script>
-        (function () {
-            const navBadge = document.getElementById('navUnreadBadge');
-            const topBadge = document.getElementById('topUnreadBadge');
-            if (!navBadge && !topBadge) return;
-
-            async function refreshUnread() {
-                try {
-                    const res = await fetch('/Notifications/UnreadCount', { credentials: 'same-origin' });
-                    if (!res.ok) return;
-                    const data = await res.json();
-                    const count = Number(data && data.count ? data.count : 0);
-                    [navBadge, topBadge].forEach(el => {
-                        if (!el) return;
-                        if (count > 0) {
-                            el.textContent = String(count);
-                            el.hidden = false;
-                        } else {
-                            el.hidden = true;
-                        }
-                    });
-                } catch (e) { }
-            }
-
-            refreshUnread();
-            setInterval(refreshUnread, 60000);
-        })();
-    </script>
     <script src="~/js/money-inputs.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>

@@ -5,36 +5,30 @@
     var currentAction = ViewContext.RouteData.Values["action"]?.ToString() ?? "Index";
 }
 
-<div class="dashboard-metrics">
+<div class="dashboard-metrics" aria-label="وضعیت سفارش‌ها">
     <article class="metric">
-        <span>کل سفارش‌ها</span>
-        <strong>@Model.TotalOrders.ToString("N0")</strong>
-        <small>تمام سفارش‌های ثبت‌شده</small>
-    </article>
-    <article class="metric">
-        <span>در انتظار بررسی</span>
-        <strong>@Model.PendingOrders.ToString("N0")</strong>
-        <small>نیازمند بررسی و تعیین تکلیف</small>
-    </article>
-    <article class="metric">
-        <span>در حال تولید</span>
-        <strong>@Model.InProductionOrders.ToString("N0")</strong>
-        <small>سفارش‌های واردشده به تولید</small>
-    </article>
-    <article class="metric">
-        <span>آماده تحویل</span>
-        <strong>@Model.ReadyForDeliveryOrders.ToString("N0")</strong>
-        <small>منتظر تحویل به مشتری</small>
-    </article>
-    <article class="metric">
-        <span>تحویل‌شده</span>
-        <strong>@Model.DeliveredOrders.ToString("N0")</strong>
-        <small>سفارش‌های تکمیل‌شده</small>
-    </article>
-    <article class="metric">
-        <span>تحویل امروز</span>
+        <div class="metric-top"><span>تحویل امروز</span><span class="metric-icon"><icon name="calendar" size="sm" /></span></div>
         <strong>@Model.TodayDeliveries.ToString("N0")</strong>
-        <small>بر اساس زمان تحویل</small>
+    </article>
+    <article class="metric">
+        <div class="metric-top"><span>در انتظار بررسی</span><span class="metric-icon metric-icon--amber"><icon name="clock" size="sm" /></span></div>
+        <strong>@Model.PendingOrders.ToString("N0")</strong>
+    </article>
+    <article class="metric">
+        <div class="metric-top"><span>در حال تولید</span><span class="metric-icon"><icon name="factory" size="sm" /></span></div>
+        <strong>@Model.InProductionOrders.ToString("N0")</strong>
+    </article>
+    <article class="metric">
+        <div class="metric-top"><span>آمادهٔ تحویل</span><span class="metric-icon metric-icon--green"><icon name="package" size="sm" /></span></div>
+        <strong>@Model.ReadyForDeliveryOrders.ToString("N0")</strong>
+    </article>
+    <article class="metric">
+        <div class="metric-top"><span>تحویل‌شده</span><span class="metric-icon metric-icon--green"><icon name="check" size="sm" /></span></div>
+        <strong>@Model.DeliveredOrders.ToString("N0")</strong>
+    </article>
+    <article class="metric">
+        <div class="metric-top"><span>کل سفارش‌ها</span><span class="metric-icon"><icon name="clipboard" size="sm" /></span></div>
+        <strong>@Model.TotalOrders.ToString("N0")</strong>
     </article>
 </div>
 
@@ -50,15 +44,15 @@
         <div class="financial-grid">
             <div class="financial-item">
                 <span>مجموع فروش</span>
-                <strong>@Model.TotalSales.ToString("N0") <small>تومان</small></strong>
+                <strong>@Model.TotalSales.ToString("N0") <small>ریال</small></strong>
             </div>
             <div class="financial-item">
                 <span>مجموع بیعانه دریافتی</span>
-                <strong>@Model.TotalDeposits.ToString("N0") <small>تومان</small></strong>
+                <strong>@Model.TotalDeposits.ToString("N0") <small>ریال</small></strong>
             </div>
             <div class="financial-item">
                 <span>مانده قابل دریافت</span>
-                <strong>@Model.RemainingPayments.ToString("N0") <small>تومان</small></strong>
+                <strong>@Model.RemainingPayments.ToString("N0") <small>ریال</small></strong>
             </div>
         </div>
     </section>
@@ -291,7 +285,7 @@
                                     _ => "تمام فوندانت"
                                 })
                             </td>
-                            <td>@PersianDateTime.Format(order.DeliveryAt)</td>
+                            <td>@PersianDateTime.FormatUtc(order.DeliveryAt)</td>
                             <td>@order.FinalAmount.ToString("N0")</td>
                             <td>
                                 <span class="status">

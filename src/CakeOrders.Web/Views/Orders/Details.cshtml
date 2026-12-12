@@ -12,6 +12,18 @@
     var canCancelOrders = perms?.CanCancelOrders ?? false;
     var canPrintSlip = perms?.CanPrintOrderSlip ?? true;
     var creatorName = ViewBag.CreatorDisplayName as string ?? "نامشخص";
+    var canCompleteRouting =
+        !isWorkshopMember &&
+        Model.Status == OrderStatus.PendingReview &&
+        ((Model.RequestedDepositAmount > 0 && Model.DepositAmount >= Model.RequestedDepositAmount) ||
+         (Model.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(Model.ReferrerCode)));
+    var statusText = Model.Status == OrderStatus.PendingReview && Model.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(Model.ReferrerCode)
+        ? "در انتظار ثبت کد معرف"
+        : Model.Status == OrderStatus.PendingReview && Model.RequestedDepositAmount == 0
+            ? "در انتظار ارجاع به کارگاه"
+            : Model.RequestedDepositAmount > Model.DepositAmount && Model.Status == OrderStatus.PendingReview
+                ? "در انتظار پرداخت بیعانه"
+                : GetStatusName(Model.Status);
     var cashReceiptKey = Guid.NewGuid().ToString("N");
     var rahkaranOutbox = ViewBag.RahkaranSalesRequestOutbox as RahkaranSalesRequestOutbox;
     var rahkaranSyncText = rahkaranOutbox?.Status switch
@@ -23,46 +35,51 @@
         _ => "ثبت نشده"
     };
 }
-<div class="page-heading">
+<div class="page-heading order-detail-heading">
     <div>
         <h1>جزئیات سفارش</h1>
-        <p>شماره سفارش: <b>@Model.OrderNumber</b></p>
+        <div class="order-detail-meta">
+            <bdi dir="ltr" class="order-number-link">@Model.OrderNumber</bdi>
+            <span class="status order-status order-status--@Model.Status.ToString().ToLowerInvariant()">@statusText</span>
+        </div>
     </div>
     <a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a>
-    @if (canPrintSlip || isWorkshopMember)
+</div>
+
+<div class="order-detail-actions" aria-label="عملیات سفارش">
+    @if (canCompleteRouting)
     {
-        <a asp-action="Print" asp-route-id="@Model.Id" target="_blank" class="btn btn-secondary">چاپ برگه سفارش</a>
-    }
-    @if (!isWorkshopMember && canEditOrders)
-    {
-        if (isBirthdayCake)
-        {
-            <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-primary">ویرایش سفارش</a>
-        }
-        else
-        {
-            <a asp-action="EditSweets" asp-route-id="@Model.Id" class="btn btn-primary">ویرایش سفارش</a>
-        }
+        <form asp-action="ConfirmAndRoute" method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-primary">
+                <icon name="check" size="sm" />
+                @(isBirthdayCake ? "تأیید و ارسال به کارگاه و راهکاران" : "تأیید و ارسال به کارگاه")
+            </button>
+        </form>
     }
     @if (!isWorkshopMember)
     {
-        <a asp-controller="OrderPayments" asp-action="Start" asp-route-orderId="@Model.Id" class="btn btn-primary">درخواست پرداخت کارت‌خوان</a>
-        <a asp-controller="OrderPayments" asp-action="History" asp-route-orderId="@Model.Id" class="btn btn-secondary">سوابق پرداخت</a>
+        <a asp-controller="OrderPayments" asp-action="Start" asp-route-orderId="@Model.Id"
+           class="btn @(canCompleteRouting ? "btn-secondary" : "btn-primary")">
+            <icon name="credit-card" size="sm" />درخواست پرداخت کارت‌خوان
+        </a>
     }
-    @{
-        var canCompleteRouting =
-            !isWorkshopMember &&
-            Model.Status == OrderStatus.PendingReview &&
-            ((Model.RequestedDepositAmount > 0 && Model.DepositAmount >= Model.RequestedDepositAmount) ||
-             (Model.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(Model.ReferrerCode)));
-    }
-    @if (canCompleteRouting)
+    @if (!isWorkshopMember && canEditOrders)
     {
-        <form asp-action="ConfirmAndRoute" method="post" style="display:inline">
-            @Html.AntiForgeryToken()
-            <input type="hidden" name="id" value="@Model.Id" />
-            <button type="submit" class="btn btn-primary">@(isBirthdayCake ? "تأیید و ارسال به کارگاه و راهکاران" : "تأیید و ارسال به کارگاه")</button>
-        </form>
+        <a asp-action="@(isBirthdayCake ? "Edit" : "EditSweets")" asp-route-id="@Model.Id" class="btn btn-secondary">ویرایش سفارش</a>
+    }
+    @if (canPrintSlip || isWorkshopMember)
+    {
+        <a asp-action="Print" asp-route-id="@Model.Id" target="_blank" rel="noopener" class="btn btn-secondary">
+            <icon name="printer" size="sm" />چاپ برگه
+        </a>
+    }
+    @if (!isWorkshopMember)
+    {
+        <a asp-controller="OrderPayments" asp-action="History" asp-route-orderId="@Model.Id" class="btn btn-secondary">
+            <icon name="receipt-text" size="sm" />سوابق پرداخت
+        </a>
     }
 </div>
 @if (TempData["Success"] is string message)
@@ -205,7 +222,8 @@
         }
     </section>
 }
-<section class="form-panel">
+<section class="form-panel order-detail-overview">
+    <h2>اطلاعات سفارش</h2>
     <div class="detail-grid">
         <div><small>مشتری</small><b>@(Model.CustomerName ?? "—")</b></div>
         <div><small>شماره تماس</small><b>@(Model.CustomerPhone ?? "—")</b></div>
@@ -214,20 +232,14 @@
         {
             <div><small>نوع کیک</small><b>@cake</b></div>
         }
-        <div><small>وضعیت</small><b>@(Model.Status == OrderStatus.PendingReview && Model.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(Model.ReferrerCode)
-                ? "در انتظار ثبت کد معرف"
-                : Model.Status == OrderStatus.PendingReview && Model.RequestedDepositAmount == 0
-                    ? "در انتظار ارجاع به کارگاه"
-                    : Model.RequestedDepositAmount > Model.DepositAmount && Model.Status == OrderStatus.PendingReview
-                        ? "در انتظار پرداخت بیعانه"
-                        : GetStatusName(Model.Status))</b></div>
+
         @if (isBirthdayCake)
         {
             <div><small>وزن</small><b>@Model.RequestedWeightKg.ToString("N1") کیلوگرم</b></div>
             <div><small>قیمت هر کیلو</small><b>@Model.PricePerKg.ToString("N0")</b></div>
         }
-        <div><small>زمان ثبت</small><b>@PersianDateTime.Format(Model.CreatedAtUtc)</b></div>
-        <div><small>زمان تحویل</small><b>@PersianDateTime.Format(Model.DeliveryAt)</b></div>
+        <div><small>زمان ثبت</small><b>@PersianDateTime.FormatUtc(Model.CreatedAtUtc)</b></div>
+        <div><small>زمان تحویل</small><b>@PersianDateTime.FormatUtc(Model.DeliveryAt)</b></div>
         <div><small>مبلغ نهایی</small><b>@Model.FinalAmount.ToString("N0")</b></div>
         <div><small>بیعانه پرداخت‌شده</small><b>@Model.DepositAmount.ToString("N0")</b></div>
         <div><small>جمع کل پرداختی</small><b>@Model.PaidAmount.ToString("N0")</b></div>

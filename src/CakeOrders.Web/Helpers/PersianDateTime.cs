@@ -14,6 +14,9 @@ public static class PersianDateTime
         return ToPersianDigits(text);
     }
 
+    public static string FormatUtc(DateTime value) =>
+        Format(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
     public static string FormatDate(DateTime value, bool usePersianDigits = true)
     {
         var local = value.Kind == DateTimeKind.Utc

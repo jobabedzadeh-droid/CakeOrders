@@ -1,67 +1,30 @@
-﻿@{
+@{
     ViewData["Title"] = "ثبت سفارش جدید";
 }
 
-<div class="container-fluid">
-    <div class="row mb-4">
-        <div class="col-12">
-            <h4 class="mb-2">ثبت سفارش جدید</h4>
-            <p class="text-muted">
-                نوع سفارشی را که قصد ثبت آن را دارید انتخاب کنید.
-            </p>
-        </div>
+<div class="page-heading">
+    <div>
+        <h1>ثبت سفارش جدید</h1>
+        <p>برای شروع، نوع سفارش را انتخاب کنید.</p>
     </div>
+    <a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a>
+</div>
 
-    <div class="row g-4">
-
-        <div class="col-md-6">
-            <div class="card h-100 shadow-sm">
-                <div class="card-body text-center p-4">
-
-                    <div class="mb-3">
-                        <i class="bi bi-cake2 fs-1 text-primary"></i>
-                    </div>
-
-                    <h5 class="card-title">سفارش کیک تولد</h5>
-
-                    <p class="text-muted">
-                        ثبت سفارش کیک تولد با مشخصات اختصاصی،
-                        وزن، قیمت، طرح، تزئینات و تصاویر نمونه.
-                    </p>
-
-                    <a asp-controller="Orders"
-                       asp-action="CreateBirthdayCake"
-                       class="btn btn-primary w-100">
-                        ثبت سفارش کیک تولد
-                    </a>
-
-                </div>
-            </div>
+<div class="order-choice-grid">
+    <a class="order-choice" asp-action="CreateBirthdayCake">
+        <img class="order-choice-media" src="~/images/order-birthday-cake.webp" asp-append-version="true" alt="" />
+        <div class="order-choice-body">
+            <span class="order-choice-icon"><icon name="cake" /></span>
+            <div><h2>کیک تولد</h2><p>طرح، اندازه و مشخصات کیک اختصاصی مشتری را ثبت کنید.</p></div>
+            <span class="order-choice-arrow"><icon name="arrow-left" /></span>
         </div>
-
-        <div class="col-md-6">
-            <div class="card h-100 shadow-sm">
-                <div class="card-body text-center p-4">
-
-                    <div class="mb-3">
-                        <i class="bi bi-box-seam fs-1 text-success"></i>
-                    </div>
-
-                    <h5 class="card-title">سفارش شیرینی</h5>
-
-                    <p class="text-muted">
-                        ثبت سفارش انواع شیرینی و محصولات قنادی.
-                    </p>
-
-                    <a asp-controller="Orders"
-                       asp-action="CreateSweets"
-                       class="btn btn-primary w-100">
-                        ثبت سفارش شیرینی
-                    </a>
-
-                </div>
-            </div>
+    </a>
+    <a class="order-choice order-choice--sweets" asp-action="CreateSweets">
+        <img class="order-choice-media" src="~/images/order-pastries.webp" asp-append-version="true" alt="" />
+        <div class="order-choice-body">
+            <span class="order-choice-icon"><icon name="tray" /></span>
+            <div><h2>شیرینی</h2><p>محصولات، مقدار و کارگاه هر قلم را انتخاب کنید.</p></div>
+            <span class="order-choice-arrow"><icon name="arrow-left" /></span>
         </div>
-
-    </div>
+    </a>
 </div>

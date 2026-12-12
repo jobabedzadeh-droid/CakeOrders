@@ -5,7 +5,7 @@
     ViewData["Title"] = "ثبت سفارش جدید";
     var isRetailMode = RahkaranOptions.Value.UseRetailSalesOrderApi;
 }
-<div class="page-heading"><div><h1>ثبت سفارش جدید</h1><p>این فرم برای ثبت دستی سفارش حضوری است؛ مبلغ نهایی در سمت سرور محاسبه می‌شود.</p></div><a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a></div>
+<div class="page-heading"><div><h1>ثبت سفارش کیک تولد</h1><p>مشتری، زمان تحویل و مشخصات کیک را وارد کنید.</p></div><a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a></div>
 <form asp-action="CreateBirthdayCake" method="post" enctype="multipart/form-data" class="order-form" data-draft-image-base-url="@Model.DraftImageBaseUrl">
     <div asp-validation-summary="All" class="validation-summary" role="alert" aria-live="assertive"></div>
     <section class="form-panel"><h2>اطلاعات پایه</h2><div class="form-grid">
