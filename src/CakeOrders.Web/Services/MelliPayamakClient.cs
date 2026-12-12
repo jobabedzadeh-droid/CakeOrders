@@ -48,7 +48,7 @@ public sealed class MelliPayamakClient(
             ["text"] = string.Join(';', pattern.Values)
         });
 
-        return PostAsync("https://rest.payamak-panel.com/api/SendSMS/BaseServiceNumber2",
+        return PostAsync("https://rest.payamak-panel.com/api/SendSMS/BaseServiceNumber",
             payload, to, isPattern: true, cancellationToken);
     }
 
