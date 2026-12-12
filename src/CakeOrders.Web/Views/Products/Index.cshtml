@@ -16,6 +16,9 @@
     int pageSize = (int)ViewBag.PageSize;
     int totalCount = (int)ViewBag.TotalCount;
     int totalPages = (int)ViewBag.TotalPages;
+    var syncCategories = ViewBag.SyncCategories as List<SelectListItem> ?? new List<SelectListItem>();
+    long? salesInventoryId = ViewBag.SalesInventoryId as long?;
+    int rahkaranLinkedCount = ViewBag.RahkaranLinkedCount as int? ?? 0;
 }
 
 <div class="page-header">
@@ -25,6 +28,13 @@
     </div>
 
     <div class="page-actions">
+        <button type="button"
+                id="toggleRahkaranSyncPanel"
+                class="btn btn-secondary"
+                onclick="var p = document.getElementById('rahkaranSyncPanel'); p.hidden = !p.hidden;">
+            دریافت از راهکاران
+        </button>
+
         <a class="btn btn-secondary"
            asp-controller="ProductCategories"
            asp-action="Index">
@@ -41,6 +51,75 @@
 {
     <div class="alert alert-success">@success</div>
 }
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+<div id="rahkaranSyncPanel" class="card mb-3" hidden>
+    <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2" style="flex-wrap:wrap; gap:8px;">
+            <div>
+                <h3 style="margin:0 0 4px;">دریافت و همگام‌سازی محصولات از راهکاران</h3>
+                <p class="text-muted" style="margin:0; font-size:13px;">
+                    محصولات از وب‌سرویس فروش راهکاران فراخوانی و در پایگاه داده ذخیره می‌شوند (محصولات متصل فعلی: @rahkaranLinkedCount).
+                    در همگام‌سازی مجدد، «تعداد در کیلو»، «گروه»، «واحد» و «کارگاه پیش‌فرض» محصولات موجود حفظ می‌شوند.
+                </p>
+            </div>
+        </div>
+        <form asp-action="SyncFromRahkaran" method="post" class="mt-3">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="returnTo" value="Products" />
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="syncInventoryId">شناسه انبار راهکاران (اختیاری)</label>
+                    <input id="syncInventoryId"
+                           name="inventoryId"
+                           type="number"
+                           min="1"
+                           dir="ltr"
+                           value="@salesInventoryId"
+                           placeholder="خالی = کل محصولات / بدون فیلتر انبار" />
+                </div>
+                <div class="form-group">
+                    <label for="syncDefaultCategoryId">گروه محصول برای اقلام جدید</label>
+                    <select id="syncDefaultCategoryId" name="defaultCategoryId">
+                        <option value="">تشخیص خودکار از راهکاران / گروه پیش‌فرض</option>
+                        @foreach (var cat in syncCategories)
+                        {
+                            <option value="@cat.Value">@cat.Text</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="syncDefaultUnit">واحد پیش‌فرض در صورت نامشخص بودن</label>
+                    <select id="syncDefaultUnit" name="defaultUnit">
+                        <option value="2" selected>کیلوگرم</option>
+                        <option value="1">عدد</option>
+                        <option value="3">سینی</option>
+                        <option value="4">جعبه</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="syncPartNature">ماهیت کالا (PartNature)</label>
+                    <select id="syncPartNature" name="partNature">
+                        <option value="" selected>همه (خودکار)</option>
+                        <option value="2">محصول / تولیدی (۲)</option>
+                        <option value="1">کالا (۱)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-actions mt-3" style="margin-top:12px; display:flex; gap:8px;">
+                <button type="submit" class="btn btn-primary">شروع دریافت و همگام‌سازی از راهکاران</button>
+                <button type="button"
+                        class="btn btn-light"
+                        onclick="document.getElementById('rahkaranSyncPanel').hidden = true;">
+                    بستن
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
 
 <div class="card mb-3">
     <form method="get" asp-action="Index">
@@ -123,7 +202,13 @@
             @foreach (var item in Model)
             {
                 <tr>
-                    <td>@item.Code</td>
+                    <td>
+                        <div>@item.Code</div>
+                        @if (item.RahkaranProductId.HasValue)
+                        {
+                            <small class="text-muted" dir="ltr">RK #@item.RahkaranProductId</small>
+                        }
+                    </td>
                     <td>@item.Name</td>
                     <td>@item.CategoryName</td>
 
