@@ -74,6 +74,7 @@ public sealed class ProductsController(CakeOrdersDbContext db) : Controller
                 Name = x.Name,
                 CategoryName = x.Category.Name,
                 Unit = x.Unit,
+                PiecesPerKg = x.PiecesPerKg,
                 IsActive = x.IsActive,
                 RoutingCount = x.WorkshopRoutings.Count
             })
@@ -144,6 +145,7 @@ public sealed class ProductsController(CakeOrdersDbContext db) : Controller
             Code = model.Code.Trim(),
             Name = model.Name.Trim(),
             Unit = model.Unit,
+            PiecesPerKg = model.PiecesPerKg,
             Description = Normalize(model.Description),
             IsActive = model.IsActive,
             CreatedAtUtc = DateTime.UtcNow
@@ -178,6 +180,7 @@ public sealed class ProductsController(CakeOrdersDbContext db) : Controller
             Code = product.Code,
             Name = product.Name,
             Unit = product.Unit,
+            PiecesPerKg = product.PiecesPerKg,
             Description = product.Description,
             IsActive = product.IsActive,
             BranchRoutings = product.WorkshopRoutings
@@ -219,6 +222,7 @@ public sealed class ProductsController(CakeOrdersDbContext db) : Controller
         product.Code = model.Code.Trim();
         product.Name = model.Name.Trim();
         product.Unit = model.Unit;
+        product.PiecesPerKg = model.PiecesPerKg;
         product.Description = Normalize(model.Description);
         product.IsActive = model.IsActive;
 

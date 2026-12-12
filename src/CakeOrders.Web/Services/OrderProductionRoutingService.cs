@@ -7,17 +7,22 @@ namespace CakeOrders.Web.Services;
 public sealed class OrderProductionRoutingService(CakeOrdersDbContext db)
     : IOrderProductionRoutingService
 {
-    public async Task<bool> TryRouteBirthdayCakeAsync(
+    public Task<bool> TryRouteBirthdayCakeAsync(
+        Order order,
+        string? actorUserId,
+        DateTime now,
+        CancellationToken cancellationToken) =>
+        TryRouteOrderAsync(order, actorUserId, now, cancellationToken);
+
+    public async Task<bool> TryRouteOrderAsync(
         Order order,
         string? actorUserId,
         DateTime now,
         CancellationToken cancellationToken)
     {
-        if (order.Kind != OrderKind.BirthdayCake)
-            return true;
-
         var hasRequiredDeposit = order.RequestedDepositAmount > 0 &&
             order.DepositAmount >= order.RequestedDepositAmount;
+
         var hasZeroDepositReferral = order.RequestedDepositAmount == 0 &&
             !string.IsNullOrWhiteSpace(order.ReferrerCode) &&
             await db.Referrers.AnyAsync(x => x.IsActive && x.Code == order.ReferrerCode.Trim(), cancellationToken);
@@ -37,7 +42,8 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db)
                     : "تأیید خودکار سفارش پس از تکمیل پرداخت بیعانه.");
         }
 
-        if (order.Status != OrderStatus.PendingReview &&
+        if (order.Kind == OrderKind.BirthdayCake &&
+            order.Status != OrderStatus.PendingReview &&
             order.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected))
         {
             await RahkaranSalesRequestOutboxEnqueuer.EnqueueIfMissingAsync(
@@ -45,10 +51,14 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db)
         }
 
         var routingTimestamp = now.AddMilliseconds(10);
-        if (!await EnsureBirthdayCakeTaskAsync(order, actorUserId, routingTimestamp, cancellationToken))
+        var routedOk = order.Kind == OrderKind.BirthdayCake
+            ? await EnsureBirthdayCakeTaskAsync(order, actorUserId, routingTimestamp, cancellationToken)
+            : await EnsureSweetsTasksAsync(order, actorUserId, routingTimestamp, cancellationToken);
+
+        if (!routedOk)
             return false;
 
-        // Check Local first because EnsureBirthdayCakeTaskAsync adds new ProductionTask entities before SaveChangesAsync.
+        // Check Local first because Ensure*TaskAsync adds new ProductionTask entities before SaveChangesAsync.
         var taskExists =
             db.ProductionTasks.Local.Any(x => x.OrderId == order.Id && x.Status != ProductionTaskStatus.Rejected) ||
             await db.ProductionTasks.AnyAsync(
@@ -96,6 +106,7 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db)
         var previousStatus = order.Status;
         order.Status = newStatus;
         order.UpdatedByUserId = actorUserId;
+
         order.StatusHistory.Add(new OrderStatusHistory
         {
             PreviousStatus = previousStatus,
@@ -104,6 +115,108 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db)
             ChangedByUserId = actorUserId,
             Note = note
         });
+    }
+
+    private async Task<bool> EnsureSweetsTasksAsync(
+        Order order,
+        string? actorUserId,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        if (order.ProductionBranchId is not long branchId)
+            return false;
+
+        var items = order.Items.Count > 0
+            ? order.Items.ToList()
+            : await db.OrderItems
+                .Where(x => x.OrderId == order.Id)
+                .ToListAsync(cancellationToken);
+
+        if (items.Count == 0)
+            return false;
+
+        var workshopIds = items.Select(x => x.WorkshopId).Distinct().ToList();
+        var activeWorkshops = await db.Workshops
+            .Where(x => workshopIds.Contains(x.Id) && x.BranchId == branchId && x.IsActive)
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        if (activeWorkshops.Count != workshopIds.Count)
+            return false;
+
+        var existingTasks = await db.ProductionTasks
+            .Include(x => x.Items)
+            .Include(x => x.History)
+            .Where(x => x.OrderId == order.Id)
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var group in items.GroupBy(x => x.WorkshopId))
+        {
+            var latestForWorkshop = existingTasks.FirstOrDefault(x => x.WorkshopId == group.Key);
+            if (latestForWorkshop is not null && latestForWorkshop.Status != ProductionTaskStatus.Rejected)
+                continue;
+
+            var isNew = latestForWorkshop is null;
+            var task = latestForWorkshop;
+            if (isNew)
+            {
+                task = new ProductionTask
+                {
+                    OrderId = order.Id,
+                    BranchId = branchId,
+                    WorkshopId = group.Key,
+                    Status = ProductionTaskStatus.AwaitingWorkshopReview,
+                    CreatedAtUtc = now,
+                    CreatedByUserId = actorUserId
+                };
+                db.ProductionTasks.Add(task);
+            }
+            else
+            {
+                task!.Status = ProductionTaskStatus.AwaitingWorkshopReview;
+                task.BranchId = branchId;
+                task.UpdatedAtUtc = now;
+                task.UpdatedByUserId = actorUserId;
+                task.Items.Clear();
+            }
+
+            foreach (var item in group)
+            {
+                var noteParts = new List<string>();
+                if (item.RequestedPieces.HasValue)
+                    noteParts.Add($"تعداد درخواستی: {item.RequestedPieces.Value:0.##} عدد");
+                if (item.PiecesPerKgSnapshot.HasValue)
+                    noteParts.Add($"تعداد در کیلو: {item.PiecesPerKgSnapshot.Value:0.##}");
+                if (item.EstimatedWeightKg.HasValue)
+                    noteParts.Add($"وزن تخمینی: {item.EstimatedWeightKg.Value:0.###} کیلوگرم");
+                if (!string.IsNullOrWhiteSpace(item.Notes))
+                    noteParts.Add(item.Notes.Trim());
+
+                task!.Items.Add(new ProductionTaskItem
+                {
+                    OrderItemId = item.Id > 0 ? item.Id : null,
+                    ProductName = item.ProductName,
+                    Unit = item.Unit,
+                    Quantity = item.Quantity,
+                    Notes = noteParts.Count > 0 ? string.Join(" | ", noteParts) : null
+                });
+            }
+
+            task!.History.Add(new ProductionTaskHistory
+            {
+                PreviousStatus = isNew ? null : ProductionTaskStatus.Rejected,
+                NewStatus = ProductionTaskStatus.AwaitingWorkshopReview,
+                ChangedAtUtc = now,
+                ChangedByUserId = actorUserId,
+                Note = isNew
+                    ? "وظیفه تولید سفارش شیرینی پس از تکمیل بیعانه ایجاد و به کارگاه ارجاع شد."
+                    : "وظیفه تولید ردشده پس از تکمیل بیعانه مجدداً به کارگاه ارجاع شد."
+            });
+        }
+
+        return true;
     }
 
     public async Task<bool> EnsureBirthdayCakeTaskAsync(

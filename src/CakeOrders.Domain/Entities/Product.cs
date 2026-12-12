@@ -11,22 +11,14 @@ public enum ProductUnit
 public sealed class Product
 {
     public long Id { get; set; }
-
     public long CategoryId { get; set; }
-
     public ProductCategory Category { get; set; } = null!;
-
     public string Code { get; set; } = string.Empty;
-
     public string Name { get; set; } = string.Empty;
-
     public ProductUnit Unit { get; set; } = ProductUnit.Piece;
-
+    public decimal? PiecesPerKg { get; set; }
     public string? Description { get; set; }
-
     public bool IsActive { get; set; } = true;
-
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
-
     public ICollection<ProductWorkshopRouting> WorkshopRoutings { get; set; } = new List<ProductWorkshopRouting>();
 }

@@ -24,9 +24,16 @@
         <p>شماره سفارش: <b>@Model.OrderNumber</b></p>
     </div>
     <a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a>
-    @if (isBirthdayCake && !isWorkshopMember)
+    @if (!isWorkshopMember)
     {
-        <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-primary">ویرایش سفارش</a>
+        if (isBirthdayCake)
+        {
+            <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-primary">ویرایش سفارش</a>
+        }
+        else
+        {
+            <a asp-action="EditSweets" asp-route-id="@Model.Id" class="btn btn-primary">ویرایش سفارش</a>
+        }
     }
     @if (!isWorkshopMember)
     {
@@ -45,7 +52,7 @@
         <form asp-action="ConfirmAndRoute" method="post" style="display:inline">
             @Html.AntiForgeryToken()
             <input type="hidden" name="id" value="@Model.Id" />
-            <button type="submit" class="btn btn-primary">تأیید و ارسال به کارگاه و راهکاران</button>
+            <button type="submit" class="btn btn-primary">@(isBirthdayCake ? "تأیید و ارسال به کارگاه و راهکاران" : "تأیید و ارسال به کارگاه")</button>
         </form>
     }
 </div>
@@ -229,20 +236,26 @@
                         <tr>
                             <th>محصول</th>
                             <th>کارگاه</th>
-                            <th>مقدار</th>
-                            <th>قیمت واحد</th>
-                            <th>جمع</th>
+                            <th>تعداد درخواستی</th>
+                            <th>تعداد در کیلو</th>
+                            <th>مقدار / وزن نهایی</th>
+                            <th>قیمت واحد (ریال)</th>
+                            <th>جمع (ریال)</th>
+                            <th>توضیحات</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var item in Model.Items)
+                        @foreach (var item in Model.Items.OrderBy(x => x.Id))
                         {
                             <tr>
-                                <td>@item.ProductName</td>
+                                <td><strong>@item.ProductName</strong></td>
                                 <td>@item.Workshop.Name</td>
-                                <td>@item.Quantity.ToString("N3") @item.Unit</td>
+                                <td>@(item.RequestedPieces.HasValue ? $"{item.RequestedPieces.Value:0.##} عدد" : "—")</td>
+                                <td>@(item.PiecesPerKgSnapshot.HasValue ? $"{item.PiecesPerKgSnapshot.Value:0.##} عدد" : "—")</td>
+                                <td>@item.Quantity.ToString("0.###") @CakeOrders.Web.ViewModels.Orders.SweetsOrderFormViewModel.GetUnitLabel(item.Unit)</td>
                                 <td>@item.UnitPrice.ToString("N0")</td>
-                                <td>@item.LineTotal.ToString("N0")</td>
+                                <td><strong>@item.LineTotal.ToString("N0")</strong></td>
+                                <td>@(string.IsNullOrWhiteSpace(item.Notes) ? "—" : item.Notes)</td>
                             </tr>
                         }
                     </tbody>
@@ -267,7 +280,7 @@
         }
     </div>
 }
-@if (isBirthdayCake && !string.IsNullOrWhiteSpace(Model.DesignNotes))
+@if (!string.IsNullOrWhiteSpace(Model.DesignNotes))
 {
     <hr />
     <h3>توضیحات</h3>

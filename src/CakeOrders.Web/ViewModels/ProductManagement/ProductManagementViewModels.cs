@@ -11,6 +11,7 @@ public sealed class ProductListItemViewModel
     public string Name { get; set; } = string.Empty;
     public string CategoryName { get; set; } = string.Empty;
     public ProductUnit Unit { get; set; }
+    public decimal? PiecesPerKg { get; set; }
     public bool IsActive { get; set; }
     public int RoutingCount { get; set; }
 }
@@ -37,6 +38,10 @@ public sealed class ProductEditViewModel
     [EnumDataType(typeof(ProductUnit))]
     public ProductUnit Unit { get; set; } = ProductUnit.Piece;
 
+    [Display(Name = "تعداد در کیلو")]
+    [Range(typeof(decimal), "0.01", "100000", ErrorMessage = "تعداد در کیلو باید بیشتر از صفر باشد.")]
+    public decimal? PiecesPerKg { get; set; }
+
     [Display(Name = "توضیحات")]
     [StringLength(500)]
     public string? Description { get; set; }
@@ -45,7 +50,6 @@ public sealed class ProductEditViewModel
     public bool IsActive { get; set; } = true;
 
     public List<ProductBranchRoutingViewModel> BranchRoutings { get; set; } = new();
-
     public IEnumerable<SelectListItem> Categories { get; set; } = Enumerable.Empty<SelectListItem>();
 }
 

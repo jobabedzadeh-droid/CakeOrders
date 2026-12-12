@@ -806,6 +806,11 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (order is null)
             return NotFound();
 
+        if (order.Kind == OrderKind.Sweets)
+        {
+            return RedirectToAction(nameof(EditSweets), new { id });
+        }
+
         if (order.Kind != OrderKind.BirthdayCake)
         {
             return BadRequest("این سفارش از نوع کیک تولد نیست.");
@@ -1084,6 +1089,641 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     }
 
 
+
+    [HttpGet]
+    public async Task<IActionResult> CreateSweets(CancellationToken cancellationToken)
+    {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
+        var model = new SweetsOrderFormViewModel();
+        await PopulateSweetsFormAsync(model, cancellationToken);
+        return View("SweetsForm", model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateSweets(
+        SweetsOrderFormViewModel model,
+        CancellationToken cancellationToken)
+    {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
+        Customer? selectedCustomer = null;
+        if (!model.CustomerId.HasValue || model.CustomerId.Value <= 0)
+        {
+            ModelState.AddModelError(nameof(model.CustomerId),
+                "ابتدا مشتری را با جست‌وجوی نام، نام خانوادگی یا شماره موبایل انتخاب کنید.");
+        }
+        else
+        {
+            selectedCustomer = await db.Customers
+                .FirstOrDefaultAsync(x => x.Id == model.CustomerId.Value, cancellationToken);
+
+            if (selectedCustomer is null || !selectedCustomer.IsActive)
+            {
+                ModelState.AddModelError(nameof(model.CustomerId),
+                    "مشتری انتخاب‌شده معتبر یا فعال نیست؛ دوباره مشتری را جست‌وجو و انتخاب کنید.");
+                selectedCustomer = null;
+            }
+            else if ((!string.IsNullOrWhiteSpace(selectedCustomer.Phone) &&
+                      (!CustomerPhoneNormalizer.TryNormalize(model.CustomerPhone, out var normalizedPhone) ||
+                       !string.Equals(normalizedPhone, selectedCustomer.NormalizedPhone, StringComparison.Ordinal))) ||
+                     (string.IsNullOrWhiteSpace(selectedCustomer.Phone) && !string.IsNullOrWhiteSpace(model.CustomerPhone)))
+            {
+                ModelState.AddModelError(nameof(model.CustomerPhone),
+                    "شماره موبایل با مشتری انتخاب‌شده مطابقت ندارد؛ دوباره مشتری را جست‌وجو و انتخاب کنید.");
+                selectedCustomer = null;
+            }
+            else
+            {
+                model.CustomerName = selectedCustomer.FullName;
+                model.CustomerFirstName = selectedCustomer.FirstName;
+                model.CustomerLastName = selectedCustomer.LastName;
+                model.CustomerPhone = string.IsNullOrWhiteSpace(selectedCustomer.Phone) ? string.Empty : selectedCustomer.Phone;
+                ModelState.Remove(nameof(model.CustomerName));
+                ModelState.Remove(nameof(model.CustomerFirstName));
+                ModelState.Remove(nameof(model.CustomerLastName));
+                ModelState.Remove(nameof(model.CustomerPhone));
+            }
+        }
+
+        var selectedBranchExists = await db.Branches.AnyAsync(
+            x => x.Id == model.ProductionBranchId && x.IsActive,
+            cancellationToken);
+        if (!selectedBranchExists)
+            ModelState.AddModelError(nameof(model.ProductionBranchId), "شعبه انتخاب‌شده معتبر یا فعال نیست.");
+
+        long? referrerId = null;
+        if (!string.IsNullOrWhiteSpace(model.ReferrerCode))
+        {
+            referrerId = await db.Referrers.AsNoTracking()
+                .Where(x => x.IsActive && x.Code == model.ReferrerCode.Trim())
+                .Select(x => (long?)x.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (!referrerId.HasValue)
+                ModelState.AddModelError(nameof(model.ReferrerCode), "کد معرف معتبر نیست یا در فهرست کارکنان وجود ندارد.");
+        }
+
+        var orderItems = await PrepareSweetsItemsAsync(
+            model,
+            model.ProductionBranchId,
+            allowedInactiveProductIds: null,
+            allowedInactiveWorkshopIds: null,
+            cancellationToken);
+
+        var finalAmount = orderItems.Sum(x => x.LineTotal);
+        var autoDepositAmount = Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
+        model.RequestedDepositAmount = autoDepositAmount;
+        ModelState.Remove(nameof(model.RequestedDepositAmount));
+
+        if (!ModelState.IsValid)
+        {
+            await PopulateSweetsFormAsync(model, cancellationToken);
+            return View("SweetsForm", model);
+        }
+
+        var now = DateTime.UtcNow;
+        var actorUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var order = new Order
+        {
+            OrderNumber = $"CO-{now:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}",
+            Kind = OrderKind.Sweets,
+            Channel = OrderChannel.InPerson,
+            Status = OrderStatus.PendingReview,
+            CreatedByUserId = actorUserId,
+            UpdatedByUserId = null,
+            CreatedAtUtc = now,
+            ProductionBranchId = model.ProductionBranchId,
+            DeliveryAt = DateTime.SpecifyKind(model.DeliveryAt, DateTimeKind.Local).ToUniversalTime(),
+            CustomerId = selectedCustomer!.Id,
+            CustomerName = selectedCustomer.FullName,
+            CustomerPhone = selectedCustomer.Phone,
+            RahkaranCustomerId = selectedCustomer.RahkaranCustomerId,
+            OrderType = "شیرینی",
+            CakeType = CakeType.Cream,
+            RequestedWeightKg = Math.Round(orderItems.Sum(x => x.EstimatedWeightKg ?? (x.Unit == ProductUnit.Kilogram ? x.Quantity : 0m)), 2, MidpointRounding.AwayFromZero),
+            PricePerKg = 0m,
+            DesignNotes = string.IsNullOrWhiteSpace(model.DesignNotes) ? null : model.DesignNotes.Trim(),
+            FinalAmount = finalAmount,
+            RequestedDepositAmount = autoDepositAmount,
+            DepositAmount = 0m,
+            ReferrerCode = string.IsNullOrWhiteSpace(model.ReferrerCode) ? null : model.ReferrerCode.Trim(),
+            ReferrerId = referrerId,
+            Items = orderItems
+        };
+
+        order.StatusHistory.Add(new OrderStatusHistory
+        {
+            PreviousStatus = OrderStatus.PendingReview,
+            NewStatus = order.Status,
+            ChangedAtUtc = now,
+            ChangedByUserId = actorUserId,
+            Note = autoDepositAmount > 0
+                ? "ثبت سفارش شیرینی؛ در انتظار پرداخت کامل بیعانه و ارجاع خودکار به کارگاه"
+                : "ثبت سفارش شیرینی بدون بیعانه؛ تا ثبت معرف معتبر به کارگاه ارجاع نمی‌شود"
+        });
+
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            db.Orders.Add(order);
+            await db.SaveChangesAsync(cancellationToken);
+
+            if (order.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(order.ReferrerCode))
+            {
+                var routed = await productionRouting.TryRouteOrderAsync(
+                    order,
+                    actorUserId,
+                    DateTime.UtcNow,
+                    cancellationToken);
+
+                if (!routed)
+                {
+                    TempData["Warning"] = "سفارش شیرینی ثبت شد، اما ارجاع خودکار به کارگاه کامل نشد؛ تنظیمات کارگاه‌های شعبه را بررسی کنید.";
+                }
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Failed to save sweets order. CustomerId={CustomerId}", selectedCustomer?.Id);
+            ModelState.AddModelError(string.Empty,
+                "ذخیره سفارش شیرینی در پایگاه داده انجام نشد. اطلاعات واردشده حفظ شده‌اند؛ لطفاً دوباره تلاش کنید.");
+            await PopulateSweetsFormAsync(model, cancellationToken);
+            return View("SweetsForm", model);
+        }
+
+        TempData["Success"] = order.Status == OrderStatus.SentToWorkshop
+            ? $"سفارش شیرینی {order.OrderNumber} ثبت و به کارگاه‌های مربوطه ارجاع شد."
+            : order.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(order.ReferrerCode)
+                ? $"سفارش شیرینی {order.OrderNumber} ثبت شد؛ تا ثبت کد معرف معتبر به کارگاه ارجاع نمی‌شود."
+                : $"سفارش شیرینی {order.OrderNumber} ثبت شد؛ پس از پرداخت کامل بیعانه به کارگاه‌های مربوطه ارجاع خواهد شد.";
+
+        return RedirectToAction(nameof(Details), new { id = order.Id });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> EditSweets(
+        long id,
+        CancellationToken cancellationToken)
+    {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
+        var order = await db.Orders
+            .AsNoTracking()
+            .Include(x => x.Items)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+        if (order is null)
+            return NotFound();
+
+        if (order.Kind != OrderKind.Sweets)
+            return RedirectToAction(nameof(Edit), new { id });
+
+        var model = new SweetsOrderFormViewModel
+        {
+            Id = order.Id,
+            OrderNumber = order.OrderNumber,
+            ProductionBranchId = order.ProductionBranchId ?? 0,
+            CustomerId = order.CustomerId,
+            CustomerName = order.CustomerName,
+            CustomerPhone = order.CustomerPhone,
+            DeliveryAt = DateTime.SpecifyKind(order.DeliveryAt, DateTimeKind.Utc).ToLocalTime(),
+            DesignNotes = order.DesignNotes,
+            RequestedDepositAmount = order.RequestedDepositAmount,
+            ReferrerCode = order.ReferrerCode,
+            ExistingDepositAmount = order.DepositAmount,
+            ExistingPaidAmount = order.PaidAmount,
+            Items = order.Items
+                .OrderBy(x => x.Id)
+                .Select(x => new SweetsOrderItemInputViewModel
+                {
+                    ProductId = x.ProductId,
+                    WorkshopId = x.WorkshopId,
+                    RequestedPieces = x.RequestedPieces,
+                    Quantity = x.Quantity,
+                    UnitPrice = x.UnitPrice,
+                    Notes = x.Notes
+                })
+                .ToList()
+        };
+
+        await PopulateSweetsFormAsync(model, cancellationToken);
+        return View("SweetsForm", model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditSweets(
+        long id,
+        SweetsOrderFormViewModel model,
+        CancellationToken cancellationToken)
+    {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
+        if (id != model.Id)
+            return BadRequest();
+
+        ModelState.Remove(nameof(model.ProductionBranchId));
+
+        var order = await db.Orders
+            .Include(x => x.Items)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+        if (order is null)
+            return NotFound();
+
+        if (order.Kind != OrderKind.Sweets)
+            return BadRequest("این سفارش از نوع شیرینی نیست.");
+
+        var branchId = order.ProductionBranchId ?? 0;
+        model.ProductionBranchId = branchId;
+        model.OrderNumber = order.OrderNumber;
+        model.ExistingDepositAmount = order.DepositAmount;
+        model.ExistingPaidAmount = order.PaidAmount;
+
+        if (string.IsNullOrWhiteSpace(model.CustomerName))
+            ModelState.AddModelError(nameof(model.CustomerName), "نام مشتری را وارد کنید.");
+
+        long? referrerId = null;
+        if (!string.IsNullOrWhiteSpace(model.ReferrerCode))
+        {
+            referrerId = await db.Referrers.AsNoTracking()
+                .Where(x => x.IsActive && x.Code == model.ReferrerCode.Trim())
+                .Select(x => (long?)x.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (!referrerId.HasValue)
+                ModelState.AddModelError(nameof(model.ReferrerCode), "کد معرف معتبر نیست یا در فهرست کارکنان وجود ندارد.");
+        }
+
+        var existingProductIds = order.Items.Select(x => x.ProductId).ToHashSet();
+        var existingWorkshopIds = order.Items.Select(x => x.WorkshopId).ToHashSet();
+
+        var newOrderItems = await PrepareSweetsItemsAsync(
+            model,
+            branchId,
+            existingProductIds,
+            existingWorkshopIds,
+            cancellationToken);
+
+        var finalAmount = newOrderItems.Sum(x => x.LineTotal);
+        if (finalAmount < order.PaidAmount)
+        {
+            ModelState.AddModelError(string.Empty,
+                "مبلغ نهایی سفارش نمی‌تواند از مجموع پرداخت‌های موفق ثبت‌شده کمتر باشد.");
+        }
+
+        var autoDeposit = Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
+        var effectiveDeposit = Math.Max(order.DepositAmount, Math.Min(finalAmount, autoDeposit));
+        model.RequestedDepositAmount = effectiveDeposit;
+        ModelState.Remove(nameof(model.RequestedDepositAmount));
+
+        if (!ModelState.IsValid)
+        {
+            await PopulateSweetsFormAsync(model, cancellationToken);
+            return View("SweetsForm", model);
+        }
+
+        var changedByUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var changedAtUtc = DateTime.UtcNow;
+        var deliveryAtUtc = DateTime.SpecifyKind(model.DeliveryAt, DateTimeKind.Local).ToUniversalTime();
+
+        void AddChangeLog(string fieldName, object? oldValue, object? newValue)
+        {
+            var oldText = FormatChangeLogValue(oldValue);
+            var newText = FormatChangeLogValue(newValue);
+            if (string.Equals(oldText, newText, StringComparison.Ordinal))
+                return;
+
+            db.OrderChangeLogs.Add(new OrderChangeLog
+            {
+                OrderId = order.Id,
+                FieldName = fieldName,
+                OldValue = oldText,
+                NewValue = newText,
+                ChangedAtUtc = changedAtUtc,
+                ChangedByUserId = changedByUserId
+            });
+        }
+
+        static string SummarizeItems(IEnumerable<OrderItem> items) =>
+            string.Join("، ", items.Select(x =>
+            {
+                var piecesPart = x.RequestedPieces.HasValue ? $" ({x.RequestedPieces.Value:0.##} عدد)" : string.Empty;
+                return $"{x.ProductName}: {x.Quantity:0.###} {SweetsOrderFormViewModel.GetUnitLabel(x.Unit)}{piecesPart} × {x.UnitPrice:N0}";
+            }));
+
+        AddChangeLog("نام مشتری", order.CustomerName, model.CustomerName?.Trim());
+        AddChangeLog("شماره تماس", order.CustomerPhone, string.IsNullOrWhiteSpace(model.CustomerPhone) ? null : model.CustomerPhone.Trim());
+        AddChangeLog("زمان تحویل", order.DeliveryAt, deliveryAtUtc);
+        AddChangeLog("توضیحات سفارش", order.DesignNotes, string.IsNullOrWhiteSpace(model.DesignNotes) ? null : model.DesignNotes.Trim());
+        AddChangeLog("اقلام سفارش شیرینی", SummarizeItems(order.Items.OrderBy(x => x.Id)), SummarizeItems(newOrderItems));
+        AddChangeLog("مبلغ نهایی", order.FinalAmount, finalAmount);
+        AddChangeLog("بیعانه درخواستی", order.RequestedDepositAmount, effectiveDeposit);
+        AddChangeLog("کد معرف", order.ReferrerCode, string.IsNullOrWhiteSpace(model.ReferrerCode) ? null : model.ReferrerCode.Trim());
+
+        order.CustomerName = model.CustomerName?.Trim();
+        order.CustomerPhone = string.IsNullOrWhiteSpace(model.CustomerPhone) ? null : model.CustomerPhone.Trim();
+        order.DeliveryAt = deliveryAtUtc;
+        order.DesignNotes = string.IsNullOrWhiteSpace(model.DesignNotes) ? null : model.DesignNotes.Trim();
+        order.RequestedWeightKg = Math.Round(newOrderItems.Sum(x => x.EstimatedWeightKg ?? (x.Unit == ProductUnit.Kilogram ? x.Quantity : 0m)), 2, MidpointRounding.AwayFromZero);
+        order.FinalAmount = finalAmount;
+        order.RequestedDepositAmount = effectiveDeposit;
+        order.ReferrerCode = string.IsNullOrWhiteSpace(model.ReferrerCode) ? null : model.ReferrerCode.Trim();
+        order.ReferrerId = referrerId;
+        order.UpdatedByUserId = changedByUserId;
+
+        var oldItemIds = order.Items.Select(x => x.Id).ToList();
+        if (oldItemIds.Count > 0)
+        {
+            var linkedTaskItems = await db.ProductionTaskItems
+                .Where(x => x.OrderItemId.HasValue && oldItemIds.Contains(x.OrderItemId.Value))
+                .ToListAsync(cancellationToken);
+
+            foreach (var taskItem in linkedTaskItems)
+                taskItem.OrderItemId = null;
+        }
+
+        db.OrderItems.RemoveRange(order.Items);
+        order.Items.Clear();
+        foreach (var newItem in newOrderItems)
+            order.Items.Add(newItem);
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        if (order.Status is OrderStatus.PendingReview or OrderStatus.Confirmed &&
+            ((order.RequestedDepositAmount > 0 && order.DepositAmount >= order.RequestedDepositAmount) ||
+             (order.RequestedDepositAmount == 0 && order.ReferrerId.HasValue)))
+        {
+            var routed = await productionRouting.TryRouteOrderAsync(
+                order,
+                changedByUserId,
+                changedAtUtc,
+                cancellationToken);
+
+            if (!routed)
+                TempData["Warning"] = "اطلاعات سفارش شیرینی ذخیره شد، اما ارجاع به کارگاه تکمیل نشد؛ تنظیمات کارگاه‌های شعبه را بررسی کنید.";
+
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        TempData["Success"] = "اطلاعات سفارش شیرینی با موفقیت ویرایش شد.";
+        return RedirectToAction(nameof(Details), new { id = order.Id });
+    }
+
+    private async Task PopulateSweetsFormAsync(
+        SweetsOrderFormViewModel model,
+        CancellationToken cancellationToken)
+    {
+        var branches = await db.Branches
+            .AsNoTracking()
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .Select(x => new { x.Id, x.Name })
+            .ToListAsync(cancellationToken);
+
+        if (model.Id == 0 && model.ProductionBranchId <= 0 && branches.Count == 1)
+            model.ProductionBranchId = branches[0].Id;
+
+        if (model.Id > 0 && model.ProductionBranchId > 0)
+        {
+            model.ProductionBranchName = await db.Branches
+                .AsNoTracking()
+                .Where(x => x.Id == model.ProductionBranchId)
+                .Select(x => x.Name)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        model.ProductionBranches = branches
+            .Select(x => new Microsoft.AspNetCore.Mvc.Rendering.SelectListItem
+            {
+                Value = x.Id.ToString(CultureInfo.InvariantCulture),
+                Text = x.Name,
+                Selected = x.Id == model.ProductionBranchId
+            })
+            .ToList();
+
+        var categories = await db.ProductCategories
+            .AsNoTracking()
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .Select(x => new { x.Id, x.Name })
+            .ToListAsync(cancellationToken);
+
+        var workshops = await db.Workshops
+            .AsNoTracking()
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .Select(x => new { x.Id, x.Name, x.BranchId })
+            .ToListAsync(cancellationToken);
+
+        var rawProducts = await db.Products
+            .AsNoTracking()
+            .Where(x => x.IsActive && x.Category.IsActive)
+            .OrderBy(x => x.Name)
+            .Select(x => new
+            {
+                x.Id,
+                x.Code,
+                x.Name,
+                x.CategoryId,
+                CategoryName = x.Category.Name,
+                x.Unit,
+                x.PiecesPerKg,
+                Routings = x.WorkshopRoutings
+                    .Where(r => r.Branch.IsActive && r.Workshop.IsActive)
+                    .Select(r => new { r.BranchId, r.WorkshopId })
+                    .ToList()
+            })
+            .ToListAsync(cancellationToken);
+
+        // Also include any products already referenced on an existing order being edited.
+        if (model.Id > 0)
+        {
+            var itemProductIds = model.Items
+                .Where(x => x.ProductId.HasValue)
+                .Select(x => x.ProductId!.Value)
+                .Distinct()
+                .Except(rawProducts.Select(x => x.Id))
+                .ToList();
+
+            if (itemProductIds.Count > 0)
+            {
+                var extraProducts = await db.Products
+                    .AsNoTracking()
+                    .Where(x => itemProductIds.Contains(x.Id))
+                    .Select(x => new
+                    {
+                        x.Id,
+                        x.Code,
+                        x.Name,
+                        x.CategoryId,
+                        CategoryName = x.Category.Name,
+                        x.Unit,
+                        x.PiecesPerKg,
+                        Routings = x.WorkshopRoutings
+                            .Select(r => new { r.BranchId, r.WorkshopId })
+                            .ToList()
+                    })
+                    .ToListAsync(cancellationToken);
+
+                rawProducts.AddRange(extraProducts);
+            }
+        }
+
+        var products = rawProducts.Select(p => new
+        {
+            p.Id,
+            p.Code,
+            p.Name,
+            p.CategoryId,
+            p.CategoryName,
+            Unit = (int)p.Unit,
+            UnitLabel = SweetsOrderFormViewModel.GetUnitLabel(p.Unit),
+            p.PiecesPerKg,
+            Routings = p.Routings
+                .GroupBy(r => r.BranchId)
+                .ToDictionary(g => g.Key.ToString(CultureInfo.InvariantCulture), g => g.First().WorkshopId)
+        }).ToList();
+
+        model.CatalogJson = JsonSerializer.Serialize(
+            new { categories, workshops, products },
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+    }
+
+    private async Task<List<OrderItem>> PrepareSweetsItemsAsync(
+        SweetsOrderFormViewModel model,
+        long branchId,
+        HashSet<long>? allowedInactiveProductIds,
+        HashSet<long>? allowedInactiveWorkshopIds,
+        CancellationToken cancellationToken)
+    {
+        var nonEmptyItems = (model.Items ?? new List<SweetsOrderItemInputViewModel>())
+            .Where(x =>
+                x.ProductId.HasValue ||
+                x.WorkshopId.HasValue ||
+                x.RequestedPieces.HasValue ||
+                x.Quantity > 0 ||
+                x.UnitPrice > 0 ||
+                !string.IsNullOrWhiteSpace(x.Notes))
+            .ToList();
+
+        model.Items = nonEmptyItems;
+
+        if (nonEmptyItems.Count == 0)
+        {
+            ModelState.AddModelError(nameof(model.Items), "حداقل یک قلم شیرینی برای سفارش وارد کنید.");
+            return new List<OrderItem>();
+        }
+
+        var productIds = nonEmptyItems
+            .Where(x => x.ProductId is > 0)
+            .Select(x => x.ProductId!.Value)
+            .Distinct()
+            .ToList();
+
+        var productsById = await db.Products
+            .AsNoTracking()
+            .Include(x => x.WorkshopRoutings)
+            .Where(x => productIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+
+        var branchWorkshopsById = branchId > 0
+            ? await db.Workshops
+                .AsNoTracking()
+                .Where(x => x.BranchId == branchId)
+                .ToDictionaryAsync(x => x.Id, cancellationToken)
+            : new Dictionary<long, Workshop>();
+
+        var result = new List<OrderItem>(nonEmptyItems.Count);
+
+        for (var i = 0; i < nonEmptyItems.Count; i++)
+        {
+            var row = nonEmptyItems[i];
+            var rowNumber = i + 1;
+
+            if (row.ProductId is not > 0 || !productsById.TryGetValue(row.ProductId.Value, out var product) ||
+                (!product.IsActive && (allowedInactiveProductIds is null || !allowedInactiveProductIds.Contains(product.Id))))
+            {
+                ModelState.AddModelError($"Items[{i}].ProductId", $"محصول معتبر برای ردیف {rowNumber} انتخاب نشده است.");
+                continue;
+            }
+
+            var workshopId = row.WorkshopId;
+            if (workshopId is not > 0 && branchId > 0)
+            {
+                workshopId = product.WorkshopRoutings
+                    .FirstOrDefault(r => r.BranchId == branchId)?.WorkshopId;
+            }
+
+            if (workshopId is not > 0 ||
+                !branchWorkshopsById.TryGetValue(workshopId.Value, out var workshop) ||
+                (!workshop.IsActive && (allowedInactiveWorkshopIds is null || !allowedInactiveWorkshopIds.Contains(workshop.Id))))
+            {
+                ModelState.AddModelError($"Items[{i}].WorkshopId", $"کارگاه معتبر در شعبه انتخاب‌شده برای ردیف {rowNumber} انتخاب نشده است.");
+                continue;
+            }
+
+            decimal? requestedPieces = row.RequestedPieces is > 0
+                ? Math.Round(row.RequestedPieces.Value, 2, MidpointRounding.AwayFromZero)
+                : null;
+
+            decimal? piecesPerKg = product.PiecesPerKg is > 0 ? product.PiecesPerKg.Value : null;
+            decimal? estimatedWeightKg = requestedPieces.HasValue && piecesPerKg.HasValue
+                ? Math.Round(requestedPieces.Value / piecesPerKg.Value, 3, MidpointRounding.AwayFromZero)
+                : null;
+
+            var quantity = row.Quantity;
+            if (quantity <= 0 && requestedPieces.HasValue)
+            {
+                if (product.Unit == ProductUnit.Kilogram && estimatedWeightKg.HasValue)
+                    quantity = estimatedWeightKg.Value;
+                else if (product.Unit == ProductUnit.Piece)
+                    quantity = requestedPieces.Value;
+            }
+
+            if (product.Unit == ProductUnit.Kilogram && quantity > 0 && !estimatedWeightKg.HasValue)
+                estimatedWeightKg = Math.Round(quantity, 3, MidpointRounding.AwayFromZero);
+
+            quantity = Math.Round(Math.Max(0m, quantity), 3, MidpointRounding.AwayFromZero);
+            row.Quantity = quantity;
+            row.WorkshopId = workshop.Id;
+
+            if (quantity <= 0)
+            {
+                ModelState.AddModelError($"Items[{i}].Quantity", $"مقدار یا وزن ردیف {rowNumber} باید بزرگ‌تر از صفر باشد.");
+                continue;
+            }
+
+            var unitPrice = Math.Round(Math.Max(0m, row.UnitPrice), 0, MidpointRounding.AwayFromZero);
+            var lineTotal = Math.Round(quantity * unitPrice, 0, MidpointRounding.AwayFromZero);
+
+            result.Add(new OrderItem
+            {
+                ProductId = product.Id,
+                ProductName = product.Name,
+                Unit = product.Unit,
+                WorkshopId = workshop.Id,
+                RequestedPieces = requestedPieces,
+                PiecesPerKgSnapshot = piecesPerKg,
+                EstimatedWeightKg = estimatedWeightKg,
+                Notes = string.IsNullOrWhiteSpace(row.Notes) ? null : row.Notes.Trim(),
+                Quantity = quantity,
+                UnitPrice = unitPrice,
+                LineTotal = lineTotal
+            });
+        }
+
+        return result;
+    }
 
     [HttpPost]
     [ValidateAntiForgeryToken]

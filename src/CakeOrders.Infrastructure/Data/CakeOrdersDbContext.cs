@@ -166,6 +166,7 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Code).HasMaxLength(50).IsRequired();
             entity.Property(x => x.Name).HasMaxLength(150).IsRequired();
+            entity.Property(x => x.PiecesPerKg).HasPrecision(10, 2);
             entity.Property(x => x.Description).HasMaxLength(500);
             entity.HasIndex(x => x.Code).IsUnique();
             entity.HasIndex(x => new { x.CategoryId, x.Name }).IsUnique();
@@ -406,6 +407,11 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
             entity.Property(x => x.ProductName)
                 .HasMaxLength(150)
                 .IsRequired();
+
+            entity.Property(x => x.RequestedPieces).HasPrecision(18, 2);
+            entity.Property(x => x.PiecesPerKgSnapshot).HasPrecision(10, 2);
+            entity.Property(x => x.EstimatedWeightKg).HasPrecision(18, 3);
+            entity.Property(x => x.Notes).HasMaxLength(500);
 
             entity.Property(x => x.Quantity)
                 .HasPrecision(18, 3);

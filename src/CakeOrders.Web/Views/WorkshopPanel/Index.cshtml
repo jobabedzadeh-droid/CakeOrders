@@ -104,17 +104,20 @@ else
                                 <summary>مشاهده برگه تولید و جزئیات سفارش</summary>
                                 <div class="detail-grid mt-3">
                                     <div><small>نوع سفارش</small><b>@(task.Order.Kind == OrderKind.BirthdayCake ? "کیک تولد" : "شیرینی")</b></div>
-                                    <div><small>نوع کیک</small><b>@CakeTypeLabel(task.Order.CakeType)</b></div>
-                                    <div><small>نوع سفارش کیک</small><b>@task.Order.OrderType</b></div>
-                                    <div><small>وزن درخواستی</small><b>@task.Order.RequestedWeightKg.ToString("N2") کیلوگرم</b></div>
-                                    <div><small>قیمت هر کیلو</small><b>@task.Order.PricePerKg.ToString("N0")</b></div>
-                                    <div><small>رنگ زمینه</small><b>@(task.Order.BackgroundColor ?? "—")</b></div>
-                                    <div><small>قالب</small><b>@(task.Order.MoldType ?? "—")</b></div>
-                                    <div><small>نوع چاپ</small><b>@(task.Order.PrintType ?? "—")</b></div>
-                                    <div><small>محل نوشته</small><b>@(task.Order.WritingLocation ?? "—")</b></div>
-                                    <div><small>متن روی کیک</small><b>@(task.Order.CakeText ?? "—")</b></div>
-                                    <div><small>موز</small><b>@(task.Order.HasBananaFilling ? "دارد" : "ندارد")</b></div>
-                                    <div><small>گردو</small><b>@(task.Order.HasWalnutFilling ? "دارد" : "ندارد")</b></div>
+                                    @if (task.Order.Kind == OrderKind.BirthdayCake)
+                                    {
+                                        <div><small>نوع کیک</small><b>@CakeTypeLabel(task.Order.CakeType)</b></div>
+                                        <div><small>نوع سفارش کیک</small><b>@task.Order.OrderType</b></div>
+                                        <div><small>وزن درخواستی</small><b>@task.Order.RequestedWeightKg.ToString("N2") کیلوگرم</b></div>
+                                        <div><small>قیمت هر کیلو</small><b>@task.Order.PricePerKg.ToString("N0")</b></div>
+                                        <div><small>رنگ زمینه</small><b>@(task.Order.BackgroundColor ?? "—")</b></div>
+                                        <div><small>قالب</small><b>@(task.Order.MoldType ?? "—")</b></div>
+                                        <div><small>نوع چاپ</small><b>@(task.Order.PrintType ?? "—")</b></div>
+                                        <div><small>محل نوشته</small><b>@(task.Order.WritingLocation ?? "—")</b></div>
+                                        <div><small>متن روی کیک</small><b>@(task.Order.CakeText ?? "—")</b></div>
+                                        <div><small>موز</small><b>@(task.Order.HasBananaFilling ? "دارد" : "ندارد")</b></div>
+                                        <div><small>گردو</small><b>@(task.Order.HasWalnutFilling ? "دارد" : "ندارد")</b></div>
+                                    }
                                 </div>
 
                                 @if (!string.IsNullOrWhiteSpace(task.Order.DesignNotes))
@@ -134,7 +137,7 @@ else
                                             {
                                                 <tr>
                                                     <td>@item.ProductName</td>
-                                                    <td>@item.Quantity.ToString("N3") @item.Unit</td>
+                                                    <td>@item.Quantity.ToString("0.###") @(item.Unit switch { ProductUnit.Piece => "عدد", ProductUnit.Kilogram => "کیلوگرم", ProductUnit.Tray => "سینی", ProductUnit.Box => "جعبه", _ => "—" })</td>
                                                     <td>@(item.Notes ?? "—")</td>
                                                 </tr>
                                             }
