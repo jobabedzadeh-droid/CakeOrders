@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace CakeOrders.Web.Services;
@@ -17,14 +16,14 @@ public sealed class MelliPayamakClient(
         string to,
         string text,
         CancellationToken cancellationToken = default) =>
-        PostAsync(EndpointUrl, JsonContent.Create(new
+        PostAsync(EndpointUrl, new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            username = username.Trim(),
-            password,
-            to = to.Trim(),
-            from = from.Trim(),
-            text,
-            isFlash = false
+            ["username"] = username.Trim(),
+            ["password"] = password,
+            ["to"] = to.Trim(),
+            ["from"] = from.Trim(),
+            ["text"] = text,
+            ["isFlash"] = "false"
         }), to, isPattern: false, cancellationToken);
 
     public Task<MelliPayamakSendResult> SendPatternAsync(
@@ -97,7 +96,13 @@ public sealed class MelliPayamakClient(
                 var hasReceiptId = value?.Length >= 15 &&
                     ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _);
                 var ok = providerAccepted && (!isPattern || hasReceiptId);
-                return new MelliPayamakSendResult(ok, ok || !isPattern ? value : null, Limit(raw, 500));
+                var hint = !ok && !isPattern && retStatus == 35 && value == "0"
+                    ? "ملی‌پیامک درخواست ارسال عادی را رد کرد (کد ۳۵). اطلاعات ورود وب‌سرویس و شماره فرستنده اختصاصی را بررسی کنید. اگر این شماره دریافت پیامک تبلیغاتی را بسته است، با یک شماره دیگر یا با پترن تأییدشده آزمایش کنید."
+                    : null;
+                return new MelliPayamakSendResult(ok, ok || !isPattern ? value : null, Limit(raw, 500))
+                {
+                    ErrorHint = hint
+                };
             }
             catch (JsonException)
             {

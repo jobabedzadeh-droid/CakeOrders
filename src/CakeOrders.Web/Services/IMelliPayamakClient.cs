@@ -3,7 +3,10 @@ namespace CakeOrders.Web.Services;
 public sealed record MelliPayamakSendResult(
     bool Succeeded,
     string? MessageId,
-    string RawResponse);
+    string RawResponse)
+{
+    public string? ErrorHint { get; init; }
+}
 
 public sealed record MelliPayamakPattern(int BodyId, IReadOnlyList<string> Values);
 

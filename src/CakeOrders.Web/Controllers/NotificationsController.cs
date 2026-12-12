@@ -424,7 +424,7 @@ public sealed class NotificationsController(
         if (result.Succeeded)
             TempData["Success"] = $"پیامک آزمایشی با موفقیت ارسال شد. پاسخ وب‌سرویس: {result.RawResponse}";
         else
-            TempData["Error"] = $"ارسال پیامک آزمایشی ناموفق بود: {result.RawResponse}";
+            TempData["Error"] = $"ارسال پیامک آزمایشی ناموفق بود: {result.ErrorHint ?? result.RawResponse}";
 
         return RedirectToAction(nameof(SmsSettings));
     }
