@@ -184,9 +184,43 @@
         <span>تعداد نتایج: @totalCount</span>
     </div>
 
+    <form id="bulkCategoryForm"
+          asp-action="BulkChangeCategory"
+          method="post"
+          class="bulk-action-bar"
+          hidden>
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="search" value="@search" />
+        <input type="hidden" name="categoryId" value="@categoryId" />
+        <input type="hidden" name="isActive" value="@isActive" />
+        <input type="hidden" name="page" value="@page" />
+        <input type="hidden" name="pageSize" value="@pageSize" />
+        <div id="bulkProductIdsContainer"></div>
+
+        <div class="bulk-action-bar__info">
+            <strong id="selectedProductsCount">۰</strong>
+            <span>محصول انتخاب شده</span>
+        </div>
+
+        <div class="bulk-action-bar__controls">
+            <select id="bulkTargetCategoryId" name="targetCategoryId" required>
+                <option value="">انتخاب گروه محصول مقصد...</option>
+                @foreach (var cat in syncCategories)
+                {
+                    <option value="@cat.Value">@cat.Text</option>
+                }
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm">تغییر دسته‌بندی انتخاب‌شده‌ها</button>
+            <button type="button" id="clearProductSelection" class="btn btn-light btn-sm">لغو انتخاب</button>
+        </div>
+    </form>
+
     <table class="table">
         <thead>
             <tr>
+                <th style="width:42px; text-align:center;">
+                    <input type="checkbox" id="selectAllProducts" class="bulk-check" aria-label="انتخاب همه محصولات این صفحه" />
+                </th>
                 <th>کد</th>
                 <th>نام محصول</th>
                 <th>گروه</th>
@@ -201,7 +235,13 @@
         <tbody>
             @foreach (var item in Model)
             {
-                <tr>
+                <tr data-product-row="@item.Id">
+                    <td style="text-align:center;">
+                        <input type="checkbox"
+                               class="bulk-check product-select-checkbox"
+                               value="@item.Id"
+                               aria-label="انتخاب @item.Name" />
+                    </td>
                     <td>
                         <div>@item.Code</div>
                         @if (item.RahkaranProductId.HasValue)
@@ -263,7 +303,7 @@
             @if (Model.Count == 0)
             {
                 <tr>
-                    <td colspan="8">
+                    <td colspan="9">
                         <p class="empty-state">محصولی با مشخصات انتخاب‌شده پیدا نشد.</p>
                     </td>
                 </tr>
@@ -328,3 +368,76 @@
         </div>
     }
 </div>
+
+@section Scripts {
+<script>
+(function () {
+    const selectAll = document.getElementById('selectAllProducts');
+    const rowChecks = Array.from(document.querySelectorAll('.product-select-checkbox'));
+    const bulkForm = document.getElementById('bulkCategoryForm');
+    const idsContainer = document.getElementById('bulkProductIdsContainer');
+    const countLabel = document.getElementById('selectedProductsCount');
+    const clearBtn = document.getElementById('clearProductSelection');
+    const targetSelect = document.getElementById('bulkTargetCategoryId');
+    const numberFmt = new Intl.NumberFormat('fa-IR');
+
+    if (!selectAll || !bulkForm) return;
+
+    function getSelected() {
+        return rowChecks.filter(cb => cb.checked);
+    }
+
+    function syncBulkUi() {
+        const selected = getSelected();
+        const count = selected.length;
+        countLabel.textContent = numberFmt.format(count);
+        bulkForm.hidden = count === 0;
+
+        rowChecks.forEach(cb => {
+            cb.closest('tr')?.classList.toggle('is-selected', cb.checked);
+        });
+
+        selectAll.checked = rowChecks.length > 0 && count === rowChecks.length;
+        selectAll.indeterminate = count > 0 && count < rowChecks.length;
+    }
+
+    selectAll.addEventListener('change', function () {
+        const shouldCheck = this.checked;
+        rowChecks.forEach(cb => { cb.checked = shouldCheck; });
+        syncBulkUi();
+    });
+
+    rowChecks.forEach(cb => cb.addEventListener('change', syncBulkUi));
+
+    clearBtn?.addEventListener('click', function () {
+        rowChecks.forEach(cb => { cb.checked = false; });
+        selectAll.checked = false;
+        selectAll.indeterminate = false;
+        syncBulkUi();
+    });
+
+    bulkForm.addEventListener('submit', function (e) {
+        const selected = getSelected();
+        if (selected.length === 0) {
+            e.preventDefault();
+            return;
+        }
+        if (!targetSelect.value) {
+            e.preventDefault();
+            targetSelect.focus();
+            return;
+        }
+        idsContainer.replaceChildren();
+        selected.forEach(cb => {
+            const hidden = document.createElement('input');
+            hidden.type = 'hidden';
+            hidden.name = 'productIds';
+            hidden.value = cb.value;
+            idsContainer.appendChild(hidden);
+        });
+    });
+
+    syncBulkUi();
+})();
+</script>
+}

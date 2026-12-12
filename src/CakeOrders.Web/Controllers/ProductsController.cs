@@ -689,6 +689,107 @@ public sealed class ProductsController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    public async Task<IActionResult> BulkChangeCategory(
+        List<long>? productIds,
+        long targetCategoryId,
+        string? search = null,
+        long? categoryId = null,
+        bool? isActive = null,
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var selectedIds = (productIds ?? [])
+            .Where(x => x > 0)
+            .Distinct()
+            .ToList();
+
+        if (selectedIds.Count == 0)
+        {
+            TempData["Error"] = "لطفاً حداقل یک محصول را برای تغییر دسته‌بندی انتخاب کنید.";
+            return RedirectToAction(nameof(Index), new { search, categoryId, isActive, page, pageSize });
+        }
+
+        var targetCategory = await db.ProductCategories
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == targetCategoryId && x.IsActive, cancellationToken);
+
+        if (targetCategory is null)
+        {
+            TempData["Error"] = "گروه محصول مقصد معتبر یا فعال نیست.";
+            return RedirectToAction(nameof(Index), new { search, categoryId, isActive, page, pageSize });
+        }
+
+        var products = await db.Products
+            .Where(x => selectedIds.Contains(x.Id))
+            .ToListAsync(cancellationToken);
+
+        if (products.Count == 0)
+        {
+            TempData["Error"] = "هیچ محصول معتبری برای تغییر دسته‌بندی پیدا نشد.";
+            return RedirectToAction(nameof(Index), new { search, categoryId, isActive, page, pageSize });
+        }
+
+        var existingNamesInTarget = (await db.Products
+            .AsNoTracking()
+            .Where(x => x.CategoryId == targetCategoryId)
+            .Select(x => x.Name)
+            .ToListAsync(cancellationToken))
+            .Select(x => x.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var updatedCount = 0;
+        var unchangedCount = 0;
+        var conflicts = new List<string>();
+
+        foreach (var product in products)
+        {
+            if (product.CategoryId == targetCategoryId)
+            {
+                unchangedCount++;
+                continue;
+            }
+
+            var trimmedName = product.Name.Trim();
+            if (existingNamesInTarget.Contains(trimmedName))
+            {
+                conflicts.Add($"{product.Name} ({product.Code})");
+                continue;
+            }
+
+            product.CategoryId = targetCategoryId;
+            existingNamesInTarget.Add(trimmedName);
+            updatedCount++;
+        }
+
+        if (updatedCount > 0)
+            await db.SaveChangesAsync(cancellationToken);
+
+        if (updatedCount > 0 || (unchangedCount > 0 && conflicts.Count == 0))
+        {
+            var message = updatedCount > 0
+                ? $"دسته‌بندی {updatedCount} محصول با موفقیت به «{targetCategory.Name}» تغییر یافت."
+                : $"محصولات انتخاب‌شده از قبل در گروه «{targetCategory.Name}» قرار داشتند.";
+
+            if (updatedCount > 0 && unchangedCount > 0)
+                message += $" ({unchangedCount} محصول از قبل در این گروه بود.)";
+
+            TempData["Success"] = message;
+        }
+
+        if (conflicts.Count > 0)
+        {
+            var listed = string.Join("، ", conflicts.Take(8));
+            if (conflicts.Count > 8)
+                listed += $" و {conflicts.Count - 8} مورد دیگر";
+            TempData["Error"] = $"به‌دلیل تکراری بودن نام در گروه «{targetCategory.Name}»، این محصولات منتقل نشدند: {listed}";
+        }
+
+        return RedirectToAction(nameof(Index), new { search, categoryId, isActive, page, pageSize });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> ToggleActive(long id, CancellationToken cancellationToken)
     {
         var product = await db.Products.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
