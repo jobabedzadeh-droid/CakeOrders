@@ -71,6 +71,36 @@
 </section>
 
 <section class="form-panel">
+    <h2>دریافت و همگام‌سازی محصولات</h2>
+    <p>
+        فهرست محصولات و کالاها از وب‌سرویس مدیریت محصولات راهکاران دریافت و در جدول محصولات سامانه ذخیره می‌شود.
+        پس از واردسازی، می‌توانید «تعداد در کیلو»، «واحد» و «کارگاه پیش‌فرض هر شعبه» را در بخش مدیریت محصولات تکمیل کنید.
+    </p>
+    <div class="detail-grid">
+        <div>
+            <small>تعداد کل محصولات سامانه</small>
+            <b>@Model.CachedProductCount محصول</b>
+        </div>
+        <div>
+            <small>محصولات متصل به راهکاران</small>
+            <b>@Model.RahkaranLinkedProductCount محصول</b>
+        </div>
+    </div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <form asp-controller="Products" asp-action="SyncFromRahkaran" method="post" style="display:inline">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="returnTo" value="RahkaranSettings" />
+            <input type="hidden" name="inventoryId" value="@Model.SalesInventoryId" />
+            <button class="btn btn-primary" type="submit">دریافت و همگام‌سازی محصولات از راهکاران</button>
+        </form>
+        <a class="btn btn-light" asp-controller="Products" asp-action="Index">مشاهده و مدیریت محصولات</a>
+    </div>
+    <div class="calc-note">
+        این عملیات فقط محصولات را از راهکاران می‌خواند و در CakeOrders ثبت یا به‌روزرسانی می‌کند؛ هیچ تغییری در راهکاران اعمال نمی‌شود.
+    </div>
+</section>
+
+<section class="form-panel">
     <h2>آزمایش درخواست فروش</h2>
     <p>
         ارسال مستقیم یک درخواست آزمایشی به وضعیت در انتظار بررسی راهکاران، بدون استفاده از صف Outbox و بدون تغییر سفارش داخلی.

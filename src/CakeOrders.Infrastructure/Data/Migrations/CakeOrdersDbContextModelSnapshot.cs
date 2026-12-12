@@ -95,6 +95,9 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<DateTime?>("LastRahkaranSyncAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -734,6 +737,12 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<long?>("RahkaranProductId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("RahkaranUnitId")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("Unit")
                         .HasColumnType("int");
 
@@ -741,6 +750,9 @@ namespace CakeOrders.Infrastructure.Data.Migrations
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("RahkaranProductId")
+                        .HasFilter("[RahkaranProductId] IS NOT NULL");
 
                     b.HasIndex("CategoryId", "Name")
                         .IsUnique();

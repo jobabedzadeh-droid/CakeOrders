@@ -170,6 +170,8 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
             entity.Property(x => x.Description).HasMaxLength(500);
             entity.HasIndex(x => x.Code).IsUnique();
             entity.HasIndex(x => new { x.CategoryId, x.Name }).IsUnique();
+            entity.HasIndex(x => x.RahkaranProductId)
+                .HasFilter("[RahkaranProductId] IS NOT NULL");
             entity.HasOne(x => x.Category)
                 .WithMany(x => x.Products)
                 .HasForeignKey(x => x.CategoryId)

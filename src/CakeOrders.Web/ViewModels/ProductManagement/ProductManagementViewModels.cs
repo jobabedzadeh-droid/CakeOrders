@@ -14,6 +14,9 @@ public sealed class ProductListItemViewModel
     public decimal? PiecesPerKg { get; set; }
     public bool IsActive { get; set; }
     public int RoutingCount { get; set; }
+    public long? RahkaranProductId { get; set; }
+    public long? RahkaranUnitId { get; set; }
+    public DateTime? LastRahkaranSyncAtUtc { get; set; }
 }
 
 public sealed class ProductEditViewModel
@@ -48,6 +51,14 @@ public sealed class ProductEditViewModel
 
     [Display(Name = "فعال")]
     public bool IsActive { get; set; } = true;
+
+    [Display(Name = "شناسه محصول راهکاران")]
+    public long? RahkaranProductId { get; set; }
+
+    [Display(Name = "شناسه واحد راهکاران")]
+    public long? RahkaranUnitId { get; set; }
+
+    public DateTime? LastRahkaranSyncAtUtc { get; set; }
 
     public List<ProductBranchRoutingViewModel> BranchRoutings { get; set; } = new();
     public IEnumerable<SelectListItem> Categories { get; set; } = Enumerable.Empty<SelectListItem>();

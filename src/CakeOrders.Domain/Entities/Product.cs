@@ -19,6 +19,9 @@ public sealed class Product
     public decimal? PiecesPerKg { get; set; }
     public string? Description { get; set; }
     public bool IsActive { get; set; } = true;
+    public long? RahkaranProductId { get; set; }
+    public long? RahkaranUnitId { get; set; }
+    public DateTime? LastRahkaranSyncAtUtc { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public ICollection<ProductWorkshopRouting> WorkshopRoutings { get; set; } = new List<ProductWorkshopRouting>();
 }

@@ -53,7 +53,9 @@ public sealed class RahkaranSettingsController(
             FullFondantCakeUnitId = settings?.FullFondantCakeUnitId,
             ServiceBaseUrl = options.Value.ServiceBaseUrl,
             IntegrationEnabled = options.Value.Enabled,
-            CachedEmployeeCount = await db.Referrers.CountAsync(cancellationToken)
+            CachedEmployeeCount = await db.Referrers.CountAsync(cancellationToken),
+            CachedProductCount = await db.Products.CountAsync(cancellationToken),
+            RahkaranLinkedProductCount = await db.Products.CountAsync(x => x.RahkaranProductId != null, cancellationToken)
         };
 
         await LoadMasterDataAsync(model, cancellationToken);

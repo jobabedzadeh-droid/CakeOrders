@@ -18,6 +18,16 @@
             @Html.AntiForgeryToken()
             <input asp-for="Id" type="hidden" />
             <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+            @if (Model.RahkaranProductId.HasValue)
+            {
+                <div class="calc-note mb-3" style="margin-bottom:14px;">
+                    متصل به راهکاران · شناسه محصول: <strong dir="ltr">#@Model.RahkaranProductId</strong>
+                    @if (Model.RahkaranUnitId.HasValue)
+                    {
+                        <span> · شناسه واحد پیش‌فرض: <strong dir="ltr">@Model.RahkaranUnitId</strong></span>
+                    }
+                </div>
+            }
 
             <div class="form-grid">
                 <div class="form-group">

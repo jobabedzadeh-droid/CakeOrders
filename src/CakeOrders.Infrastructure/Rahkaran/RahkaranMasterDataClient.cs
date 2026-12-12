@@ -19,6 +19,10 @@ public interface IRahkaranMasterDataClient
     Task<IReadOnlyList<RahkaranCustomerDto>> GetCustomerChangesAsync(
         DateTimeOffset fromDate, DateTimeOffset toDate, long masterEntityId,
         int pageIndex, int pageSize, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<RahkaranProductDto>> GetProductsAsync(
+        long? inventoryId = null,
+        int? partNature = null,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class RahkaranMasterDataClient(HttpClient httpClient) : IRahkaranMasterDataClient
@@ -34,6 +38,7 @@ public sealed class RahkaranMasterDataClient(HttpClient httpClient) : IRahkaranM
     private const string Parties = "Sales/PartyManagement/Services/PartyManagementService.svc/";
     private const string SalesStructure = "Sales/SalesStructure/Services/SalesStructureService.svc/";
     private const string Employees = "HCM/Staff/Services/EmployeeWebService.svc/";
+    private const string ProductManagement = "Sales/ProductManagement/Services/ProductManagementService.svc/";
 
     public Task<IReadOnlyList<RahkaranBranchDto>> GetBranchesAsync(CancellationToken ct = default) =>
         GetListAsync<RahkaranBranchDto>(Branches + "GetBranches", ct);
@@ -255,6 +260,197 @@ public sealed class RahkaranMasterDataClient(HttpClient httpClient) : IRahkaranM
         return [];
     }
 
+    public async Task<IReadOnlyList<RahkaranProductDto>> GetProductsAsync(
+        long? inventoryId = null,
+        int? partNature = null,
+        CancellationToken cancellationToken = default)
+    {
+        var endpoint = inventoryId is > 0
+            ? ProductManagement + "GetProductsByInventoryID"
+            : ProductManagement + "GetProducts";
+
+        if (partNature.HasValue)
+        {
+            return await FetchPagedProductsAsync(
+                endpoint,
+                inventoryId ?? 0,
+                partNature.Value,
+                cancellationToken);
+        }
+
+        // Some Rahkaran installations treat PartNature=0 as all products, while others filter strictly by 1 or 2.
+        List<RahkaranProductDto> combined = [];
+        try
+        {
+            combined.AddRange(await FetchPagedProductsAsync(
+                endpoint,
+                inventoryId ?? 0,
+                0,
+                cancellationToken));
+        }
+        catch (HttpRequestException)
+        {
+            // Fall through to explicit PartNature queries if 0 is rejected.
+        }
+
+        if (combined.Count == 0)
+        {
+            var seenIds = new HashSet<long>();
+            var seenNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var nature in new[] { 2, 1 })
+            {
+                try
+                {
+                    var batch = await FetchPagedProductsAsync(
+                        endpoint,
+                        inventoryId ?? 0,
+                        nature,
+                        cancellationToken);
+
+                    foreach (var item in batch)
+                    {
+                        var isNewId = item.Id > 0 && seenIds.Add(item.Id);
+                        var isNewNumber = !string.IsNullOrWhiteSpace(item.Number) && seenNumbers.Add(item.Number.Trim());
+                        if (isNewId || (item.Id <= 0 && isNewNumber))
+                            combined.Add(item);
+                    }
+                }
+                catch (HttpRequestException) when (combined.Count > 0 || nature == 2)
+                {
+                    // Continue so at least one valid nature succeeds.
+                }
+            }
+        }
+
+        // If GetProductsByInventoryID yielded nothing when inventory was configured, retry general GetProducts as fallback.
+        if (combined.Count == 0 && inventoryId is > 0)
+            return await GetProductsAsync(null, partNature, cancellationToken);
+
+        return combined;
+    }
+
+    private async Task<List<RahkaranProductDto>> FetchPagedProductsAsync(
+        string endpoint,
+        long inventoryId,
+        int partNature,
+        CancellationToken cancellationToken)
+    {
+        const int pageSize = 200;
+        const int maxPages = 50;
+        var results = new List<RahkaranProductDto>();
+        var seenIds = new HashSet<long>();
+        var seenNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var fromDate = new DateTimeOffset(1990, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        for (var pageIndex = 1; pageIndex <= maxPages; pageIndex++)
+        {
+            var request = new RahkaranProductListRequest
+            {
+                FromDate = fromDate,
+                InventoryID = inventoryId,
+                PageIndex = pageIndex,
+                PageSize = pageSize,
+                PartNature = partNature
+            };
+
+            using var response = await httpClient.PostAsJsonAsync(
+                new Uri(endpoint, UriKind.Relative),
+                request,
+                JsonOptions,
+                cancellationToken);
+            response.EnsureSuccessStatusCode();
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            var payload = FindProductCollection(document.RootElement);
+
+            var pageItems = new List<RahkaranProductDto>();
+            if (payload.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in payload.EnumerateArray())
+                {
+                    var productElement = FindProductCollection(item);
+                    if (productElement.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
+                        productElement = item;
+                    if (productElement.ValueKind == JsonValueKind.Array)
+                        continue;
+
+                    var product = JsonSerializer.Deserialize<RahkaranProductDto>(
+                        productElement.GetRawText(), JsonOptions);
+                    if (product is not null)
+                        pageItems.Add(product);
+                }
+            }
+            else if (payload.ValueKind == JsonValueKind.Object)
+            {
+                var single = JsonSerializer.Deserialize<RahkaranProductDto>(
+                    payload.GetRawText(), JsonOptions);
+                if (single is not null)
+                    pageItems.Add(single);
+            }
+
+            if (pageItems.Count == 0)
+                break;
+
+            var addedThisPage = 0;
+            foreach (var item in pageItems)
+            {
+                var isNewId = item.Id > 0 && seenIds.Add(item.Id);
+                var isNewNumber = !string.IsNullOrWhiteSpace(item.Number) && seenNumbers.Add(item.Number.Trim());
+                if (isNewId || (item.Id <= 0 && isNewNumber))
+                {
+                    results.Add(item);
+                    addedThisPage++;
+                }
+            }
+
+            // Stop if page didn't introduce any new items (guards servers ignoring PageIndex) or partial last page.
+            if (addedThisPage == 0 || pageItems.Count < pageSize)
+                break;
+        }
+
+        return results;
+    }
+
+    private static JsonElement FindProductCollection(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Array)
+            return element;
+
+        if (element.ValueKind != JsonValueKind.Object)
+            return default;
+
+        if (element.TryGetProperty("id", out _) ||
+            element.TryGetProperty("ID", out _) ||
+            element.TryGetProperty("number", out _) ||
+            element.TryGetProperty("Number", out _))
+        {
+            return element;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (property.Value.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
+                continue;
+
+            var nested = FindProductCollection(property.Value);
+            if (nested.ValueKind == JsonValueKind.Array)
+                return nested;
+
+            if (nested.ValueKind == JsonValueKind.Object &&
+                (nested.TryGetProperty("id", out _) ||
+                 nested.TryGetProperty("ID", out _) ||
+                 nested.TryGetProperty("number", out _) ||
+                 nested.TryGetProperty("Number", out _)))
+            {
+                return nested;
+            }
+        }
+
+        return default;
+    }
+
     private async Task<IReadOnlyList<T>> GetListAsync<T>(string relativePath, CancellationToken cancellationToken)
     {
         using var response = await httpClient.GetAsync(relativePath, cancellationToken);
@@ -427,4 +623,79 @@ public sealed class RahkaranSalesTypeDto
     [JsonPropertyName("number")] public string? Number { get; init; }
     [JsonPropertyName("name")] public string? Name { get; init; }
     [JsonPropertyName("stateTitle")] public string? StateTitle { get; init; }
+}
+
+public sealed class RahkaranProductListRequest
+{
+    [JsonPropertyName("FromDate")] public DateTimeOffset FromDate { get; init; }
+    [JsonPropertyName("InventoryID")] public long InventoryID { get; init; }
+    [JsonPropertyName("PageIndex")] public int PageIndex { get; init; }
+    [JsonPropertyName("PageSize")] public int PageSize { get; init; }
+    [JsonPropertyName("PartNature")] public int PartNature { get; init; }
+}
+
+public sealed class RahkaranProductDto
+{
+    [JsonPropertyName("id"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long Id { get; init; }
+
+    [JsonPropertyName("number")]
+    public string? Number { get; init; }
+
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+
+    [JsonPropertyName("partLatinName")]
+    public string? PartLatinName { get; init; }
+
+    [JsonPropertyName("partNature"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public int? PartNature { get; init; }
+
+    [JsonPropertyName("partNatureTitle")]
+    public string? PartNatureTitle { get; init; }
+
+    [JsonPropertyName("partRef"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long? PartRef { get; init; }
+
+    [JsonPropertyName("partTechnicalSpecification")]
+    public string? PartTechnicalSpecification { get; init; }
+
+    [JsonPropertyName("stateTitle")]
+    public string? StateTitle { get; init; }
+
+    [JsonPropertyName("isInActive")]
+    public bool? IsInActive { get; init; }
+
+    [JsonPropertyName("isFreeProduct")]
+    public bool? IsFreeProduct { get; init; }
+
+    [JsonPropertyName("defaultUnitRef"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long? DefaultUnitRef { get; init; }
+
+    [JsonPropertyName("units")]
+    public IReadOnlyList<RahkaranProductUnitDto> Units { get; init; } = [];
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed class RahkaranProductUnitDto
+{
+    [JsonPropertyName("id"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long? Id { get; init; }
+
+    [JsonPropertyName("isInActive")]
+    public bool? IsInActive { get; init; }
+
+    [JsonPropertyName("isMajor")]
+    public bool? IsMajor { get; init; }
+
+    [JsonPropertyName("partUnitRef"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long? PartUnitRef { get; init; }
+
+    [JsonPropertyName("unitRef"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long? UnitRef { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
 }

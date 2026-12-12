@@ -1,15 +1,23 @@
+using System.Globalization;
+using System.Text.Json;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
+using CakeOrders.Infrastructure.Rahkaran;
 using CakeOrders.Web.ViewModels.ProductManagement;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CakeOrders.Web.Controllers;
 
 [Authorize(Roles = "Admin")]
-public sealed class ProductsController(CakeOrdersDbContext db) : Controller
+public sealed class ProductsController(
+    CakeOrdersDbContext db,
+    IRahkaranMasterDataClient rahkaran,
+    IOptions<RahkaranOptions> rahkaranOptions,
+    ILogger<ProductsController> logger) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(
@@ -76,7 +84,10 @@ public sealed class ProductsController(CakeOrdersDbContext db) : Controller
                 Unit = x.Unit,
                 PiecesPerKg = x.PiecesPerKg,
                 IsActive = x.IsActive,
-                RoutingCount = x.WorkshopRoutings.Count
+                RoutingCount = x.WorkshopRoutings.Count,
+                RahkaranProductId = x.RahkaranProductId,
+                RahkaranUnitId = x.RahkaranUnitId,
+                LastRahkaranSyncAtUtc = x.LastRahkaranSyncAtUtc
             })
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
@@ -114,6 +125,24 @@ public sealed class ProductsController(CakeOrdersDbContext db) : Controller
         ViewBag.TotalCount = totalCount;
         ViewBag.TotalPages = totalPages;
         ViewBag.Categories = categories;
+        ViewBag.SyncCategories = await db.ProductCategories
+            .AsNoTracking()
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Name)
+            .Select(x => new SelectListItem
+            {
+                Text = x.Name,
+                Value = x.Id.ToString()
+            })
+            .ToListAsync(cancellationToken);
+        ViewBag.SalesInventoryId = await db.RahkaranIntegrationSettings
+            .AsNoTracking()
+            .Where(x => x.Id == 1)
+            .Select(x => x.SalesInventoryId)
+            .FirstOrDefaultAsync(cancellationToken);
+        ViewBag.RahkaranLinkedCount = await db.Products
+            .AsNoTracking()
+            .CountAsync(x => x.RahkaranProductId != null, cancellationToken);
 
         return View(products);
     }
@@ -183,6 +212,9 @@ public sealed class ProductsController(CakeOrdersDbContext db) : Controller
             PiecesPerKg = product.PiecesPerKg,
             Description = product.Description,
             IsActive = product.IsActive,
+            RahkaranProductId = product.RahkaranProductId,
+            RahkaranUnitId = product.RahkaranUnitId,
+            LastRahkaranSyncAtUtc = product.LastRahkaranSyncAtUtc,
             BranchRoutings = product.WorkshopRoutings
                 .Select(x => new ProductBranchRoutingViewModel
                 {
@@ -232,6 +264,427 @@ public sealed class ProductsController(CakeOrdersDbContext db) : Controller
 
         TempData["Success"] = "اطلاعات محصول و کارگاه‌های پیش‌فرض به‌روزرسانی شد.";
         return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SyncFromRahkaran(
+        long? inventoryId = null,
+        long? defaultCategoryId = null,
+        ProductUnit defaultUnit = ProductUnit.Kilogram,
+        int? partNature = null,
+        string? returnTo = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(rahkaranOptions.Value.ServiceBaseUrl) ||
+            !Uri.TryCreate(rahkaranOptions.Value.ServiceBaseUrl, UriKind.Absolute, out _))
+        {
+            TempData["Error"] = "نشانی سرویس راهکاران در تنظیمات برنامه تعریف نشده است.";
+            return RedirectAfterSync(returnTo);
+        }
+
+        if (!Enum.IsDefined(defaultUnit))
+            defaultUnit = ProductUnit.Kilogram;
+
+        try
+        {
+            var settings = await db.RahkaranIntegrationSettings
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Id == 1, cancellationToken);
+
+            var remoteProducts = await rahkaran.GetProductsAsync(
+                inventoryId,
+                partNature,
+                cancellationToken);
+
+            if (remoteProducts.Count == 0)
+            {
+                TempData["Error"] =
+                    "راهکاران هیچ محصولی برنگرداند؛ تنظیمات انبار یا نوع کالا را بررسی کنید. اطلاعات داخلی تغییری نکرد.";
+                return RedirectAfterSync(returnTo);
+            }
+
+            var now = DateTime.UtcNow;
+            var categories = await db.ProductCategories.ToListAsync(cancellationToken);
+            var categoriesById = categories.ToDictionary(x => x.Id);
+            var categoriesByName = categories
+                .GroupBy(x => x.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            ProductCategory? pinnedCategory = null;
+            if (defaultCategoryId is > 0 && categoriesById.TryGetValue(defaultCategoryId.Value, out var matchedPinned))
+                pinnedCategory = matchedPinned;
+
+            // Ensure all target categories exist with valid IDs before importing products.
+            if (pinnedCategory is null)
+            {
+                var neededCategoryNames = remoteProducts
+                    .Select(GetRemoteCategoryName)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var createdCategories = false;
+                foreach (var catName in neededCategoryNames)
+                {
+                    if (!categoriesByName.ContainsKey(catName))
+                    {
+                        var category = new ProductCategory
+                        {
+                            Name = catName,
+                            IsActive = true,
+                            CreatedAtUtc = now
+                        };
+                        db.ProductCategories.Add(category);
+                        categoriesByName[catName] = category;
+                        createdCategories = true;
+                    }
+                }
+
+                if (createdCategories)
+                    await db.SaveChangesAsync(cancellationToken);
+            }
+
+            var localProducts = await db.Products.ToListAsync(cancellationToken);
+            var byRahkaranId = localProducts
+                .Where(x => x.RahkaranProductId.HasValue)
+                .GroupBy(x => x.RahkaranProductId!.Value)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            var byCode = localProducts
+                .Where(x => !string.IsNullOrWhiteSpace(x.Code))
+                .GroupBy(x => x.Code.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            var usedCodes = new HashSet<string>(
+                localProducts.Select(x => x.Code.Trim()),
+                StringComparer.OrdinalIgnoreCase);
+
+            var usedCategoryNames = new HashSet<(long CategoryId, string Name)>(
+                localProducts.Select(x => (x.CategoryId, x.Name.Trim())),
+                new CategoryNamePairComparer());
+
+            var createdCount = 0;
+            var updatedCount = 0;
+            var skippedCount = 0;
+
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+            foreach (var remote in remoteProducts)
+            {
+                var code = BuildProductCode(remote);
+                var name = BuildProductName(remote, code);
+                if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(name))
+                {
+                    skippedCount++;
+                    continue;
+                }
+
+                var rahkaranUnitId = ResolveRahkaranUnitId(remote);
+                var resolvedUnit = ResolveProductUnit(remote, rahkaranUnitId, settings, defaultUnit);
+                var isActive = ResolveIsActive(remote);
+                var description = BuildProductDescription(remote);
+
+                Product? existing = null;
+                if (remote.Id > 0)
+                    byRahkaranId.TryGetValue(remote.Id, out existing);
+                if (existing is null)
+                    byCode.TryGetValue(code, out existing);
+
+                if (existing is not null)
+                {
+                    usedCategoryNames.Remove((existing.CategoryId, existing.Name.Trim()));
+                    if (!usedCategoryNames.Contains((existing.CategoryId, name)))
+                    {
+                        existing.Name = name;
+                    }
+                    usedCategoryNames.Add((existing.CategoryId, existing.Name.Trim()));
+
+                    if (!string.Equals(existing.Code, code, StringComparison.OrdinalIgnoreCase) &&
+                        !usedCodes.Contains(code))
+                    {
+                        usedCodes.Remove(existing.Code.Trim());
+                        existing.Code = code;
+                        usedCodes.Add(code);
+                    }
+
+                    existing.IsActive = isActive;
+                    if (remote.Id > 0)
+                    {
+                        existing.RahkaranProductId = remote.Id;
+                        byRahkaranId[remote.Id] = existing;
+                    }
+                    if (rahkaranUnitId is > 0)
+                        existing.RahkaranUnitId = rahkaranUnitId;
+                    if (string.IsNullOrWhiteSpace(existing.Description) && description is not null)
+                        existing.Description = description;
+                    existing.LastRahkaranSyncAtUtc = now;
+
+                    updatedCount++;
+                    continue;
+                }
+
+                var targetCategory = pinnedCategory ?? categoriesByName[GetRemoteCategoryName(remote)];
+
+                var uniqueCode = EnsureUniqueCode(code, remote.Id, usedCodes);
+                if (uniqueCode is null)
+                {
+                    skippedCount++;
+                    continue;
+                }
+
+                var uniqueName = EnsureUniqueName(targetCategory.Id, name, uniqueCode, usedCategoryNames);
+
+                var created = new Product
+                {
+                    CategoryId = targetCategory.Id,
+                    Code = uniqueCode,
+                    Name = uniqueName,
+                    Unit = resolvedUnit,
+                    Description = description,
+                    IsActive = isActive,
+                    RahkaranProductId = remote.Id > 0 ? remote.Id : null,
+                    RahkaranUnitId = rahkaranUnitId,
+                    LastRahkaranSyncAtUtc = now,
+                    CreatedAtUtc = now
+                };
+
+                db.Products.Add(created);
+                usedCodes.Add(uniqueCode);
+                usedCategoryNames.Add((targetCategory.Id, uniqueName));
+                byCode[uniqueCode] = created;
+                if (remote.Id > 0)
+                    byRahkaranId[remote.Id] = created;
+
+                createdCount++;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            var summary = $"همگام‌سازی محصولات از راهکاران انجام شد: {createdCount} محصول جدید وارد و {updatedCount} محصول موجود به‌روزرسانی شد.";
+            if (skippedCount > 0)
+                summary += $" ({skippedCount} ردیف فاقد کد یا نام معتبر نادیده گرفته شد.)";
+
+            TempData["Success"] = summary;
+        }
+        catch (HttpRequestException ex)
+        {
+            logger.LogError(ex, "HTTP error while syncing products from Rahkaran.");
+            TempData["Error"] = "ارتباط با وب‌سرویس محصولات راهکاران برقرار نشد: " + ex.Message;
+        }
+        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Timeout while syncing products from Rahkaran.");
+            TempData["Error"] = "پاسخ‌گویی وب‌سرویس محصولات راهکاران بیش از حد طول کشید (Timeout).";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Unexpected error while syncing products from Rahkaran.");
+            TempData["Error"] = "دریافت و ثبت محصولات از راهکاران با خطا مواجه شد: " + ex.Message;
+        }
+
+        return RedirectAfterSync(returnTo);
+    }
+
+    private IActionResult RedirectAfterSync(string? returnTo) =>
+        string.Equals(returnTo, "RahkaranSettings", StringComparison.OrdinalIgnoreCase)
+            ? RedirectToAction("Index", "RahkaranSettings")
+            : RedirectToAction(nameof(Index));
+
+    private static string GetRemoteCategoryName(RahkaranProductDto remote)
+    {
+        var candidate = ReadExtensionString(remote.AdditionalFields,
+            "productGroupTitle", "ProductGroupTitle", "categoryTitle", "CategoryTitle", "groupTitle", "GroupTitle")
+            ?? remote.PartNatureTitle?.Trim();
+
+        if (string.IsNullOrWhiteSpace(candidate))
+            candidate = "محصولات راهکاران";
+
+        return Truncate(candidate, 100);
+    }
+
+    private static string BuildProductCode(RahkaranProductDto remote)
+    {
+        var raw = !string.IsNullOrWhiteSpace(remote.Number)
+            ? remote.Number.Trim()
+            : (remote.Id > 0 ? $"RK-{remote.Id.ToString(CultureInfo.InvariantCulture)}" : string.Empty);
+        return Truncate(raw, 50);
+    }
+
+    private static string BuildProductName(RahkaranProductDto remote, string fallbackCode)
+    {
+        var raw = !string.IsNullOrWhiteSpace(remote.Name)
+            ? remote.Name.Trim()
+            : (!string.IsNullOrWhiteSpace(remote.PartLatinName) ? remote.PartLatinName.Trim() : fallbackCode);
+        return Truncate(raw, 150);
+    }
+
+    private static string? BuildProductDescription(RahkaranProductDto remote)
+    {
+        var parts = new[] { remote.PartTechnicalSpecification?.Trim(), remote.PartLatinName?.Trim() }
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (parts.Count == 0)
+            return null;
+
+        return Truncate(string.Join(" | ", parts), 500);
+    }
+
+    private static long? ResolveRahkaranUnitId(RahkaranProductDto remote)
+    {
+        if (remote.DefaultUnitRef is > 0)
+            return remote.DefaultUnitRef.Value;
+
+        var major = remote.Units.FirstOrDefault(u => u.IsMajor == true && u.IsInActive != true && u.UnitRef is > 0);
+        if (major?.UnitRef is > 0)
+            return major.UnitRef.Value;
+
+        var active = remote.Units.FirstOrDefault(u => u.IsInActive != true && u.UnitRef is > 0);
+        if (active?.UnitRef is > 0)
+            return active.UnitRef.Value;
+
+        return remote.Units.FirstOrDefault(u => u.UnitRef is > 0)?.UnitRef;
+    }
+
+    private static ProductUnit ResolveProductUnit(
+        RahkaranProductDto remote,
+        long? rahkaranUnitId,
+        RahkaranIntegrationSettings? settings,
+        ProductUnit fallbackUnit)
+    {
+        if (rahkaranUnitId is > 0 && settings is not null &&
+            (rahkaranUnitId == settings.CreamCakeUnitId ||
+             rahkaranUnitId == settings.SemiFondantCakeUnitId ||
+             rahkaranUnitId == settings.FullFondantCakeUnitId))
+        {
+            return ProductUnit.Kilogram;
+        }
+
+        var unitTitle = ReadExtensionString(remote.AdditionalFields,
+            "defaultUnitTitle", "DefaultUnitTitle", "unitTitle", "UnitTitle", "partUnitTitle", "PartUnitTitle");
+
+        if (string.IsNullOrWhiteSpace(unitTitle))
+        {
+            var matchedUnit = remote.Units.FirstOrDefault(u => rahkaranUnitId.HasValue && u.UnitRef == rahkaranUnitId)
+                ?? remote.Units.FirstOrDefault(u => u.IsMajor == true)
+                ?? remote.Units.FirstOrDefault();
+
+            unitTitle = ReadExtensionString(matchedUnit?.AdditionalFields,
+                "unitTitle", "UnitTitle", "title", "Title", "name", "Name");
+        }
+
+        if (!string.IsNullOrWhiteSpace(unitTitle))
+        {
+            if (unitTitle.Contains("کیلو", StringComparison.OrdinalIgnoreCase) ||
+                unitTitle.Contains("kg", StringComparison.OrdinalIgnoreCase))
+                return ProductUnit.Kilogram;
+            if (unitTitle.Contains("سینی", StringComparison.OrdinalIgnoreCase))
+                return ProductUnit.Tray;
+            if (unitTitle.Contains("جعبه", StringComparison.OrdinalIgnoreCase) ||
+                unitTitle.Contains("بسته", StringComparison.OrdinalIgnoreCase) ||
+                unitTitle.Contains("کارتن", StringComparison.OrdinalIgnoreCase))
+                return ProductUnit.Box;
+            if (unitTitle.Contains("عدد", StringComparison.OrdinalIgnoreCase) ||
+                unitTitle.Contains("دانه", StringComparison.OrdinalIgnoreCase))
+                return ProductUnit.Piece;
+        }
+
+        return fallbackUnit;
+    }
+
+    private static bool ResolveIsActive(RahkaranProductDto remote)
+    {
+        if (remote.IsInActive == true)
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(remote.StateTitle) &&
+            (remote.StateTitle.Contains("غیرفعال", StringComparison.OrdinalIgnoreCase) ||
+             remote.StateTitle.Contains("غیر فعال", StringComparison.OrdinalIgnoreCase) ||
+             remote.StateTitle.Contains("ابطال", StringComparison.OrdinalIgnoreCase) ||
+             remote.StateTitle.Contains("بایگانی", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static string? EnsureUniqueCode(string code, long remoteId, HashSet<string> usedCodes)
+    {
+        if (!usedCodes.Contains(code))
+            return code;
+
+        var withId = remoteId > 0 ? Truncate($"{code}-{remoteId}", 50) : null;
+        if (!string.IsNullOrWhiteSpace(withId) && !usedCodes.Contains(withId))
+            return withId;
+
+        for (var i = 1; i <= 99; i++)
+        {
+            var candidate = Truncate($"{code}-{i}", 50);
+            if (!usedCodes.Contains(candidate))
+                return candidate;
+        }
+
+        return null;
+    }
+
+    private static string EnsureUniqueName(
+        long categoryId,
+        string name,
+        string code,
+        HashSet<(long CategoryId, string Name)> usedCategoryNames)
+    {
+        if (!usedCategoryNames.Contains((categoryId, name)))
+            return name;
+
+        var withCode = Truncate($"{name} ({code})", 150);
+        if (!usedCategoryNames.Contains((categoryId, withCode)))
+            return withCode;
+
+        for (var i = 2; i <= 99; i++)
+        {
+            var candidate = Truncate($"{name} ({code}-{i})", 150);
+            if (!usedCategoryNames.Contains((categoryId, candidate)))
+                return candidate;
+        }
+
+        return withCode;
+    }
+
+    private static string? ReadExtensionString(
+        Dictionary<string, JsonElement>? fields,
+        params string[] keys)
+    {
+        if (fields is null || fields.Count == 0)
+            return null;
+
+        foreach (var key in keys)
+        {
+            if (fields.TryGetValue(key, out var element) &&
+                element.ValueKind == JsonValueKind.String)
+            {
+                var value = element.GetString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(value))
+                    return value;
+            }
+        }
+
+        return null;
+    }
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength].TrimEnd();
+
+    private sealed class CategoryNamePairComparer : IEqualityComparer<(long CategoryId, string Name)>
+    {
+        public bool Equals((long CategoryId, string Name) x, (long CategoryId, string Name) y) =>
+            x.CategoryId == y.CategoryId &&
+            string.Equals(x.Name, y.Name, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode((long CategoryId, string Name) obj) =>
+            HashCode.Combine(obj.CategoryId, StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Name));
     }
 
     [HttpPost]
