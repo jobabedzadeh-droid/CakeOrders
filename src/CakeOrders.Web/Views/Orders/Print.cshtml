@@ -1,0 +1,463 @@
+@model CakeOrders.Web.ViewModels.Orders.OrderPrintViewModel
+@using CakeOrders.Domain.Entities
+@using CakeOrders.Web.Helpers
+@{
+    Layout = null;
+    var order = Model.Order;
+    var settings = Model.Settings;
+    var isBirthdayCake = order.Kind == OrderKind.BirthdayCake;
+    var localCreated = order.CreatedAtUtc.Kind == DateTimeKind.Utc ? order.CreatedAtUtc.ToLocalTime() : order.CreatedAtUtc;
+    var localDelivery = order.DeliveryAt.Kind == DateTimeKind.Utc ? order.DeliveryAt.ToLocalTime() : order.DeliveryAt;
+    var branchPart = order.ProductionBranch is not null ? $" ( شعبه {order.ProductionBranch.Name} )" : string.Empty;
+    var headerTitle = $"{settings.StoreTitle}{branchPart}";
+    var footerLines = (settings.FooterText ?? string.Empty)
+        .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    var amPm = localCreated.Hour < 12 ? "AM" : "PM";
+    var time12 = localCreated.ToString("hh:mm:ss");
+    var createdStampText = $"{PersianDateTime.FormatDate(localCreated)}   {PersianDateTime.ToPersianDigits(time12)} {amPm}";
+    var deliveryDateText = PersianDateTime.FormatDate(localDelivery);
+    var deliveryDayText = PersianDateTime.FormatDayOfWeek(localDelivery);
+    var deliveryTimeText = PersianDateTime.ToPersianDigits(localDelivery.ToString("HH:mm"));
+    var cakeTypeText = order.CakeType switch
+    {
+        CakeType.Cream => "خامه‌ای",
+        CakeType.SemiFondant => "نیمه فوندانت",
+        _ => "تمام فوندانت"
+    };
+}
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>برگه سفارش @order.OrderNumber</title>
+    <style>
+        @@font-face {
+            font-family: 'IRANSansPrint';
+            src: url('/fonts/IRANSansWeb(FaNum).woff2') format('woff2');
+            font-weight: 400;
+            font-style: normal;
+        }
+        @@font-face {
+            font-family: 'IRANSansPrint';
+            src: url('/fonts/IRANSansWeb(FaNum)_Bold.woff2') format('woff2');
+            font-weight: 700;
+            font-style: normal;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 18px;
+            background: #f3f4f6;
+            color: #111827;
+            font-family: 'IRANSansPrint', Tahoma, Arial, sans-serif;
+            font-size: 13px;
+            line-height: 1.7;
+        }
+        .print-toolbar {
+            max-width: 820px;
+            margin: 0 auto 14px;
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+        }
+        .toolbar-btn {
+            border: 1px solid #d1d5db;
+            background: #fff;
+            color: #111827;
+            border-radius: 8px;
+            padding: 8px 16px;
+            font-family: inherit;
+            font-size: 13px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .toolbar-btn.primary {
+            background: #6c5ce7;
+            border-color: #6c5ce7;
+            color: #fff;
+            font-weight: 700;
+        }
+        .slip-sheet {
+            max-width: 820px;
+            margin: 0 auto;
+            background: #fff;
+            border: 1px solid #d1d5db;
+            padding: 20px 24px 18px;
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.06);
+        }
+        .slip-header {
+            display: grid;
+            grid-template-columns: 140px 1fr 180px;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 10px;
+        }
+        .slip-logo {
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+        }
+        .slip-logo img {
+            max-height: 76px;
+            max-width: 136px;
+            object-fit: contain;
+        }
+        .slip-logo-placeholder {
+            border: 1px dashed #9ca3af;
+            border-radius: 8px;
+            padding: 8px 14px;
+            font-size: 11px;
+            color: #6b7280;
+            text-align: center;
+        }
+        .slip-title-block {
+            text-align: center;
+        }
+        .slip-title-block h1 {
+            margin: 0;
+            font-size: 19px;
+            font-weight: 700;
+            color: #111;
+        }
+        .slip-title-block .slip-kind {
+            margin-top: 4px;
+            font-size: 14px;
+            font-weight: 700;
+            color: #1f2937;
+        }
+        .slip-order-no {
+            border: 1.5px solid #111;
+            padding: 6px 12px;
+            text-align: center;
+            font-size: 15px;
+            font-weight: 700;
+            background: #fff;
+        }
+        .shaded-strip {
+            background: #d9d9d9;
+            border: 1px solid #9ca3af;
+            border-radius: 6px;
+            padding: 4px 12px;
+            text-align: center;
+            font-weight: 700;
+            margin: 8px 0;
+        }
+        .customer-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            padding: 4px 6px;
+            font-size: 13.5px;
+        }
+        .slip-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+        }
+        .slip-table th,
+        .slip-table td {
+            border: 1.5px solid #111;
+            padding: 5px 8px;
+            text-align: center;
+            font-size: 12.5px;
+        }
+        .slip-table th {
+            background: #f3f4f6;
+            font-weight: 700;
+        }
+        .notes-section {
+            margin-top: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .notes-row {
+            display: flex;
+            align-items: stretch;
+            gap: 8px;
+        }
+        .notes-label {
+            font-weight: 700;
+            white-space: nowrap;
+            padding-top: 6px;
+            min-width: 64px;
+        }
+        .notes-box {
+            flex: 1;
+            border: 1px solid #374151;
+            min-height: 58px;
+            padding: 6px 10px;
+            white-space: pre-wrap;
+        }
+        .address-box {
+            border: 1px solid #374151;
+            min-height: 28px;
+            padding: 3px 10px;
+            flex: 1;
+        }
+        .deposit-wrap {
+            margin: 14px 0 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+        .deposit-box {
+            border: 1.5px solid #111;
+            padding: 6px 22px;
+            font-size: 17px;
+            font-weight: 700;
+            text-align: center;
+        }
+        .financial-mini {
+            display: flex;
+            gap: 18px;
+            font-size: 12px;
+            color: #374151;
+        }
+        .terms-block {
+            margin: 8px 0 14px;
+            text-align: center;
+            font-size: 11.5px;
+            line-height: 1.75;
+        }
+        .terms-block p {
+            margin: 0;
+        }
+        .creator-row {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 8px;
+        }
+        .creator-box {
+            border: 1.5px solid #111;
+            padding: 5px 18px;
+            min-width: 240px;
+            font-weight: 700;
+            text-align: center;
+        }
+        .slip-footer {
+            border: 1.5px solid #111;
+            padding: 6px 12px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 12.5px;
+            font-weight: 600;
+        }
+        .cake-specs-grid {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+        }
+        .cake-specs-grid td,
+        .cake-specs-grid th {
+            border: 1.5px solid #111;
+            padding: 5px 8px;
+            font-size: 12.5px;
+        }
+        .cake-specs-grid th {
+            background: #f3f4f6;
+            width: 130px;
+            text-align: right;
+        }
+        @@media print {
+            body {
+                background: #fff;
+                padding: 0;
+            }
+            .print-toolbar {
+                display: none !important;
+            }
+            .slip-sheet {
+                box-shadow: none;
+                border: none;
+                padding: 8px 12px;
+                max-width: 100%;
+            }
+            .shaded-strip {
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="print-toolbar">
+        <a asp-action="Details" asp-route-id="@order.Id" class="toolbar-btn">بازگشت به جزئیات سفارش</a>
+        <button type="button" class="toolbar-btn primary" onclick="window.print()">چاپ برگه سفارش</button>
+    </div>
+
+    <div class="slip-sheet">
+        <header class="slip-header">
+            <div class="slip-logo">
+                @if (!string.IsNullOrWhiteSpace(settings.LogoPath))
+                {
+                    <img src="@settings.LogoPath" alt="@settings.StoreTitle" />
+                }
+                else
+                {
+                    <div class="slip-logo-placeholder">@settings.StoreTitle</div>
+                }
+            </div>
+            <div class="slip-title-block">
+                <h1>@headerTitle</h1>
+                <div class="slip-kind">@(isBirthdayCake ? "سفارش کیک تولد" : "سفارش شیرینی")</div>
+            </div>
+            <div class="slip-order-no">
+                شماره سفارش: @PersianDateTime.ToPersianDigits(order.OrderNumber)
+            </div>
+        </header>
+
+        <div class="shaded-strip">
+            تاریخ و ساعت ثبت : @createdStampText
+        </div>
+
+        <div class="customer-row">
+            <div>نام مشتری : <strong>@(order.CustomerName ?? "—")</strong></div>
+            <div>شماره تماس مشتری : <strong dir="ltr">@(order.CustomerPhone ?? "—")</strong></div>
+        </div>
+
+        <div class="shaded-strip">
+            زمان تحویل : @deliveryDateText &nbsp;&nbsp; @deliveryDayText &nbsp;&nbsp; ساعت @deliveryTimeText
+        </div>
+
+        @if (!isBirthdayCake)
+        {
+            <table class="slip-table">
+                <thead>
+                    <tr>
+                        <th style="width: 48px;">ردیف</th>
+                        <th>نام شیرینی</th>
+                        <th style="width: 80px;">تعداد</th>
+                        <th style="width: 90px;">وزن</th>
+                        <th style="width: 130px;">قیمت هر کیلو / واحد</th>
+                        <th>توضیحات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ var idx = 1; }
+                    @foreach (var item in order.Items.OrderBy(x => x.Id))
+                    {
+                        var qtyText = item.Unit == ProductUnit.Kilogram
+                            ? $"{PersianDateTime.ToPersianDigits(item.Quantity.ToString("0.###"))} کیلو"
+                            : "-----";
+                        var piecesText = item.RequestedPieces.HasValue
+                            ? PersianDateTime.ToPersianDigits(item.RequestedPieces.Value.ToString("0.##"))
+                            : (item.Unit == ProductUnit.Piece || item.Unit == ProductUnit.Box
+                                ? PersianDateTime.ToPersianDigits(item.Quantity.ToString("0.##"))
+                                : "-----");
+                        <tr>
+                            <td>@PersianDateTime.ToPersianDigits(idx.ToString())</td>
+                            <td>@item.ProductName</td>
+                            <td>@piecesText</td>
+                            <td>@qtyText</td>
+                            <td>@PersianDateTime.ToPersianDigits(item.UnitPrice.ToString("N0")) ریال</td>
+                            <td>@(string.IsNullOrWhiteSpace(item.Notes) ? "—" : item.Notes)</td>
+                        </tr>
+                        idx++;
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <table class="cake-specs-grid">
+                <tbody>
+                    <tr>
+                        <th>نوع کیک</th>
+                        <td>@cakeTypeText (@order.OrderType)</td>
+                        <th>وزن درخواستی</th>
+                        <td>@PersianDateTime.ToPersianDigits(order.RequestedWeightKg.ToString("0.##")) کیلوگرم</td>
+                    </tr>
+                    <tr>
+                        <th>قیمت هر کیلو</th>
+                        <td>@PersianDateTime.ToPersianDigits(order.PricePerKg.ToString("N0")) ریال</td>
+                        <th>فیلینگ</th>
+                        <td>
+                            @if (order.HasBananaFilling && order.HasWalnutFilling)
+                            {
+                                <text>موز و گردو</text>
+                            }
+                            else if (order.HasBananaFilling)
+                            {
+                                <text>موز</text>
+                            }
+                            else if (order.HasWalnutFilling)
+                            {
+                                <text>گردو</text>
+                            }
+                            else
+                            {
+                                <text>ندارد</text>
+                            }
+                        </td>
+                    </tr>
+                    <tr>
+                        <th>قالب کیک</th>
+                        <td>@(string.IsNullOrWhiteSpace(order.MoldType) ? "—" : order.MoldType)</td>
+                        <th>نوع چاپ / رنگ زمینه</th>
+                        <td>@(string.IsNullOrWhiteSpace(order.PrintType) ? "—" : order.PrintType) @(string.IsNullOrWhiteSpace(order.BackgroundColor) ? "" : $"/ {order.BackgroundColor}")</td>
+                    </tr>
+                    <tr>
+                        <th>محل نوشته</th>
+                        <td>@(string.IsNullOrWhiteSpace(order.WritingLocation) ? "—" : order.WritingLocation)</td>
+                        <th>متن روی کیک</th>
+                        <td>@(string.IsNullOrWhiteSpace(order.CakeText) ? "—" : order.CakeText)</td>
+                    </tr>
+                </tbody>
+            </table>
+        }
+
+        <div class="notes-section">
+            <div class="notes-row">
+                <div class="notes-label">توضیحات</div>
+                <div class="notes-box">@(string.IsNullOrWhiteSpace(order.DesignNotes) ? "" : order.DesignNotes)</div>
+            </div>
+            <div class="notes-row">
+                <div class="notes-label">آدرس:</div>
+                <div class="address-box">@(Model.CustomerAddress ?? "")</div>
+            </div>
+        </div>
+
+        <div class="deposit-wrap">
+            <div class="deposit-box">
+                بیعانه : @PersianDateTime.ToPersianDigits(order.DepositAmount.ToString("N0")) ریال
+            </div>
+            <div class="financial-mini">
+                <span>جمع کل سفارش: <strong>@PersianDateTime.ToPersianDigits(order.FinalAmount.ToString("N0")) ریال</strong></span>
+                <span>دریافتی کل: <strong>@PersianDateTime.ToPersianDigits(order.PaidAmount.ToString("N0")) ریال</strong></span>
+                <span>مانده: <strong>@PersianDateTime.ToPersianDigits(order.RemainingAmount.ToString("N0")) ریال</strong></span>
+            </div>
+        </div>
+
+        @if (footerLines.Length > 0)
+        {
+            <div class="terms-block">
+                @foreach (var line in footerLines)
+                {
+                    <p>❄ @line</p>
+                }
+            </div>
+        }
+
+        <div class="creator-row">
+            <div class="creator-box">
+                سفارش گیرنده : @Model.CreatorDisplayName
+            </div>
+        </div>
+
+        <footer class="slip-footer">
+            <span>تلفن : @(!string.IsNullOrWhiteSpace(settings.Phone) ? PersianDateTime.ToPersianDigits(settings.Phone) : "—")</span>
+            <span>شماره واتساپ : @(!string.IsNullOrWhiteSpace(settings.WhatsAppNumber) ? PersianDateTime.ToPersianDigits(settings.WhatsAppNumber) : "—")</span>
+            <span>آدرس : @(!string.IsNullOrWhiteSpace(settings.Address) ? settings.Address : "—")</span>
+        </footer>
+    </div>
+</body>
+</html>

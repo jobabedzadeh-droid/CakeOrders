@@ -1,13 +1,14 @@
-﻿@model CakeOrders.Web.ViewModels.DashboardViewModel
-
+@model CakeOrders.Web.ViewModels.Dashboard.DashboardViewModel
+@inject CakeOrders.Web.Services.IUserPermissionService PermissionService
 @{
-    ViewData["Title"] = "داشبورد اپراتور";
+    var perms = await PermissionService.GetCurrentAsync();
+    ViewData["Title"] = "داشبورد کارشناس سفارش";
 }
 
 <div class="page-heading">
     <div>
         <span class="eyebrow">OPERATIONAL PANEL</span>
-        <h1>داشبورد اپراتور</h1>
+        <h1>داشبورد کارشناس سفارش</h1>
         <p>ثبت سفارش‌ها و پیگیری وضعیت سفارش‌های مشتریان</p>
     </div>
 
@@ -20,26 +21,39 @@
 
 <section class="dashboard-welcome">
     <div>
-        <h2>خوش آمدید، @User.Identity?.Name</h2>
+        <h2>خوش آمدید، @perms.DisplayName</h2>
         <p>در این بخش می‌توانید سفارش‌های مجموعه را مشاهده و پیگیری کنید.</p>
     </div>
-    <span class="dashboard-role">کاربر عملیاتی</span>
+    <span class="dashboard-role">@perms.RoleTitle</span>
 </section>
 
-<partial name="_DashboardSummary" model="Model" />
-
 <section class="dashboard-shortcuts">
-    <h2>دسترسی سریع</h2>
-
+    <h2>مدیریت سامانه</h2>
     <div class="shortcut-grid">
         <a asp-controller="Orders" asp-action="Create">
             <strong>ثبت سفارش جدید</strong>
             <span>ثبت سفارش مشتری جدید</span>
         </a>
-
         <a asp-controller="Orders" asp-action="Index">
             <strong>مشاهده سفارش‌ها</strong>
             <span>مشاهده و پیگیری تمام سفارش‌های مجموعه</span>
         </a>
+        <a asp-controller="Customers" asp-action="Index">
+            <strong>مدیریت مشتریان</strong>
+            <span>جست‌وجو و ثبت مشتریان</span>
+        </a>
+        @if (perms.CanViewReports)
+        {
+            <a asp-controller="Reports" asp-action="Index">
+                <strong>گزارش‌های فروش</strong>
+                <span>مشاهده گزارش سفارش‌ها و وضعیت مالی</span>
+            </a>
+        }
     </div>
 </section>
+
+<partial name="_DashboardSummary" model="Model" />
+
+@section Scripts {
+    <partial name="_DashboardScripts" />
+}

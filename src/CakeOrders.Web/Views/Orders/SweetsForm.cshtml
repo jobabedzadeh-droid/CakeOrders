@@ -1,0 +1,1112 @@
+@model CakeOrders.Web.ViewModels.Orders.SweetsOrderFormViewModel
+@using CakeOrders.Domain.Entities
+@using System.Text.Json
+@inject Microsoft.Extensions.Options.IOptions<CakeOrders.Infrastructure.Rahkaran.RahkaranOptions> RahkaranOptions
+@{
+    var isEdit = Model.Id > 0;
+    ViewData["Title"] = isEdit ? "ویرایش سفارش شیرینی" : "ثبت سفارش شیرینی";
+    var isRetailMode = RahkaranOptions.Value.UseRetailSalesOrderApi;
+    var safeCatalogJson = (Model.CatalogJson ?? "{}").Replace("</", "<\\/");
+    var initialItemsJson = JsonSerializer.Serialize(
+        Model.Items,
+        new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })
+        .Replace("</", "<\\/");
+}
+
+<div class="page-heading">
+    <div>
+        <h1>@(isEdit ? $"ویرایش سفارش شیرینی {Model.OrderNumber}" : "ثبت سفارش شیرینی")</h1>
+        <p>
+            @(isEdit
+                ? "اقلام، تعداد، وزن و اطلاعات تحویل سفارش شیرینی را ویرایش کنید."
+                : "برای افزودن سریع هر شیرینی از نوار جست‌وجو یا انتخاب مستقیم در جدول استفاده کنید؛ تبدیل تعداد به کیلوگرم به‌صورت خودکار انجام می‌شود.")
+        </p>
+    </div>
+    @if (isEdit)
+    {
+        <a class="btn btn-light" asp-action="Details" asp-route-id="@Model.Id">بازگشت به سفارش</a>
+    }
+    else
+    {
+        <a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a>
+    }
+</div>
+
+<form asp-action="@(isEdit ? "EditSweets" : "CreateSweets")"
+      asp-route-id="@(isEdit ? Model.Id : null)"
+      method="post"
+      id="sweetsOrderForm"
+      class="order-form">
+    @if (isEdit)
+    {
+        <input type="hidden" asp-for="Id" />
+        <input type="hidden" asp-for="ProductionBranchId" />
+    }
+
+    <div asp-validation-summary="All" class="validation-summary" role="alert" aria-live="assertive"></div>
+
+    <section class="form-panel">
+        <h2>اطلاعات پایه و مشتری</h2>
+        <div class="form-grid">
+            @if (!isEdit)
+            {
+                <input asp-for="CustomerId" type="hidden" />
+                <input asp-for="CustomerName" type="hidden" />
+                <div class="field customer-search-field">
+                    <label asp-for="CustomerPhone">شماره موبایل مشتری</label>
+                    <div class="sweets-phone-row">
+                        <input asp-for="CustomerPhone" id="CustomerPhone" placeholder="09xxxxxxxxx یا بخشی از شماره" dir="ltr" autocomplete="tel" />
+                        <button type="button" id="openNewCustomerModalBtn" class="btn btn-secondary" title="ثبت مشتری جدید">＋ مشتری جدید</button>
+                    </div>
+                    <div id="customerPhoneResults" class="customer-search-results" role="listbox" hidden></div>
+                    <span asp-validation-for="CustomerPhone"></span>
+                    <small id="customerLookupMessage" class="customer-lookup-message" aria-live="polite">برای جست‌وجو می‌توانید شماره موبایل، نام یا نام خانوادگی را وارد کنید.</small>
+                </div>
+                <div class="field customer-search-field">
+                    <label asp-for="CustomerFirstName">نام مشتری</label>
+                    <input asp-for="CustomerFirstName" id="customerDisplayFirstName" placeholder="جست‌وجو بر اساس نام" autocomplete="given-name" />
+                    <div id="customerFirstNameResults" class="customer-search-results" role="listbox" hidden></div>
+                </div>
+                <div class="field customer-search-field">
+                    <label asp-for="CustomerLastName">نام خانوادگی مشتری</label>
+                    <input asp-for="CustomerLastName" id="customerDisplayLastName" placeholder="جست‌وجو بر اساس نام خانوادگی" autocomplete="family-name" />
+                    <div id="customerLastNameResults" class="customer-search-results" role="listbox" hidden></div>
+                    <small>با تایپ حداقل دو حرف، مشتریان مطابق نمایش داده می‌شوند.</small>
+                </div>
+                <div class="field">
+                    <label asp-for="ProductionBranchId"></label>
+                    <select asp-for="ProductionBranchId" asp-items="Model.ProductionBranches" id="ProductionBranchId">
+                        <option value="0">انتخاب شعبه تولیدکننده</option>
+                    </select>
+                    <span asp-validation-for="ProductionBranchId"></span>
+                </div>
+            }
+            else
+            {
+                <div class="field">
+                    <label asp-for="CustomerName"></label>
+                    <input asp-for="CustomerName" placeholder="نام و نام خانوادگی" />
+                    <span asp-validation-for="CustomerName"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="CustomerPhone"></label>
+                    <input asp-for="CustomerPhone" placeholder="09xxxxxxxxx" dir="ltr" />
+                    <span asp-validation-for="CustomerPhone"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="ProductionBranchName">شعبه تولیدکننده</label>
+                    <input type="text" value="@(Model.ProductionBranchName ?? "—")" readonly class="is-readonly" />
+                </div>
+            }
+
+            <div class="field">
+                <label for="DeliveryAtPersian">تاریخ و ساعت تحویل (شمسی)</label>
+                <input id="DeliveryAtPersian" type="text" value="@CakeOrders.Web.Helpers.PersianDateTime.Format(Model.DeliveryAt)" autocomplete="off" placeholder="انتخاب تاریخ و ساعت شمسی" required />
+                <input asp-for="DeliveryAt" type="hidden" value="@Model.DeliveryAt.ToString("yyyy-MM-ddTHH:mm:ss")" />
+                <span asp-validation-for="DeliveryAt"></span>
+            </div>
+        </div>
+    </section>
+
+    <section class="form-panel">
+        <div class="sweets-section-header">
+            <div>
+                <h2>اقلام سفارش شیرینی</h2>
+                <p class="text-muted">ویرایش مستقیم هر ردیف بدون نیاز به دابل‌کلیک؛ با وارد کردن تعداد درخواستی، وزن بر اساس «تعداد در کیلو» خودکار محاسبه می‌شود.</p>
+            </div>
+            <button type="button" id="addEmptySweetsRow" class="btn btn-secondary">＋ افزودن ردیف خالی</button>
+        </div>
+
+        <div class="sweets-quick-bar">
+            <div class="field">
+                <label for="sweetsCategoryFilter">فیلتر دسته‌بندی</label>
+                <select id="sweetsCategoryFilter">
+                    <option value="">همه دسته‌ها</option>
+                </select>
+            </div>
+            <div class="field sweets-quick-search-field">
+                <label for="sweetsQuickSearch">افزودن سریع شیرینی (نام یا کد)</label>
+                <input id="sweetsQuickSearch" type="text" placeholder="نام یا کد محصول را تایپ کنید و کلیک یا Enter بزنید..." autocomplete="off" />
+                <div id="sweetsQuickResults" class="sweets-quick-results" hidden></div>
+            </div>
+        </div>
+
+        <div id="branchRequiredNotice" class="alert-warning" hidden>
+            ابتدا شعبه تولیدکننده را در بخش «اطلاعات پایه و مشتری» انتخاب کنید تا کارگاه‌های تولید بارگذاری شوند.
+        </div>
+
+        <div class="table-responsive sweets-table-wrap">
+            <table class="table sweets-items-table" id="sweetsItemsTable">
+                <thead>
+                    <tr>
+                        <th style="width:44px">#</th>
+                        <th style="min-width:210px">محصول</th>
+                        <th style="min-width:150px">کارگاه تولید</th>
+                        <th style="min-width:110px">تعداد در کیلو</th>
+                        <th style="min-width:120px">تعداد درخواستی (عدد)</th>
+                        <th style="min-width:165px">مقدار / وزن نهایی</th>
+                        <th style="min-width:135px">قیمت واحد (ریال)</th>
+                        <th style="min-width:125px">جمع ردیف</th>
+                        <th style="min-width:170px">توضیحات قلم</th>
+                        <th style="width:68px">حذف</th>
+                    </tr>
+                </thead>
+                <tbody id="sweetsItemsBody"></tbody>
+            </table>
+        </div>
+
+        <div class="sweets-summary-bar" id="sweetsSummaryBar">
+            <div class="sweets-summary-item">
+                <small>تعداد اقلام</small>
+                <strong id="summaryRowCount">۰ قلم</strong>
+            </div>
+            <div class="sweets-summary-item">
+                <small>مجموع تعداد درخواستی</small>
+                <strong id="summaryTotalPieces">۰ عدد</strong>
+            </div>
+            <div class="sweets-summary-item">
+                <small>مجموع وزن اقلام کیلویی</small>
+                <strong id="summaryTotalKg">۰ کیلوگرم</strong>
+            </div>
+            <div class="sweets-summary-item is-total">
+                <small>جمع کل سفارش</small>
+                <strong id="summaryGrandTotal">۰ ریال</strong>
+            </div>
+        </div>
+    </section>
+
+    <section class="form-panel">
+        <h2>توضیحات و پرداخت</h2>
+        <div class="form-grid">
+            <div class="field full">
+                <label asp-for="DesignNotes"></label>
+                <textarea asp-for="DesignNotes" rows="3" placeholder="توضیحات بسته‌بندی، تزیین، جعبه مجزا یا نکات تحویل"></textarea>
+                <span asp-validation-for="DesignNotes"></span>
+            </div>
+            <div class="field">
+                <label asp-for="RequestedDepositAmount">مبلغ بیعانه درخواستی (۵۰٪ خودکار)</label>
+                <input asp-for="RequestedDepositAmount" type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
+                <small id="autoDepositHint">
+                    مبلغ کل: <strong id="calculatedTotalDisplay">@Model.CalculatedTotal.ToString("N0")</strong> · بیعانه به‌صورت خودکار ۵۰٪ مبلغ کل محاسبه می‌شود.
+                    @if (isEdit && Model.ExistingDepositAmount > 0)
+                    {
+                        <span>(بیعانه پرداخت‌شده: @Model.ExistingDepositAmount.ToString("N0") ریال)</span>
+                    }
+                </small>
+                <span asp-validation-for="RequestedDepositAmount"></span>
+            </div>
+            <div class="field">
+                <label asp-for="ReferrerCode"></label>
+                <input asp-for="ReferrerCode" placeholder="کد معرف" autocomplete="off" />
+                <span id="referrerName" class="referrer-feedback" aria-live="polite"></span>
+                <span asp-validation-for="ReferrerCode"></span>
+            </div>
+        </div>
+        <div class="calc-note">
+            اگر سفارش بدون بیعانه و با کد معرف معتبر ثبت شود، پس از ذخیره به‌صورت خودکار به کارگاه‌های هر محصول در شعبه انتخاب‌شده ارجاع می‌گردد. در غیر این صورت پس از تکمیل بیعانه ارجاع انجام می‌شود.
+        </div>
+    </section>
+
+    <div class="form-actions">
+        @if (isEdit)
+        {
+            <a class="btn btn-light" asp-action="Details" asp-route-id="@Model.Id">انصراف</a>
+            <button class="btn btn-primary" type="submit">ذخیره تغییرات سفارش شیرینی</button>
+        }
+        else
+        {
+            <a class="btn btn-light" asp-action="Index">انصراف</a>
+            <button class="btn btn-primary" type="submit">ثبت سفارش شیرینی</button>
+        }
+    </div>
+</form>
+
+@if (!isEdit)
+{
+    <div id="customerModal" class="customer-modal" hidden aria-hidden="true">
+        <div class="customer-modal__backdrop" data-customer-modal-close></div>
+        <section class="customer-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="customerModalTitle">
+            <div class="customer-modal__header">
+                <div>
+                    <h2 id="customerModalTitle">ثبت مشتری جدید</h2>
+                    <p>اطلاعات مشتری را وارد کنید. شماره موبایل اختیاری است.</p>
+                </div>
+                <button type="button" class="customer-modal__close" aria-label="بستن" data-customer-modal-close>&times;</button>
+            </div>
+            <div class="customer-modal__body">
+                <div class="field">
+                    <label for="newCustomerPhone">شماره موبایل</label>
+                    <input id="newCustomerPhone" type="text" dir="ltr" placeholder="اختیاری؛ در صورت نداشتن موبایل خالی بگذارید" />
+                </div>
+                <div class="field">
+                    <label for="newCustomerFirstName">نام</label>
+                    <input id="newCustomerFirstName" type="text" maxlength="100" autocomplete="given-name" />
+                </div>
+                <div class="field">
+                    <label for="newCustomerLastName">نام خانوادگی</label>
+                    <input id="newCustomerLastName" type="text" maxlength="100" autocomplete="family-name" />
+                </div>
+                <div id="customerModalError" class="customer-modal__error" role="alert" hidden></div>
+            </div>
+            <div class="customer-modal__footer">
+                <button type="button" class="btn btn-light" data-customer-modal-close>انصراف</button>
+                <button type="button" id="saveNewCustomerButton" class="btn btn-primary">ثبت و انتخاب مشتری</button>
+            </div>
+        </section>
+    </div>
+    <div id="customerAntiForgeryToken" hidden>@Html.AntiForgeryToken()</div>
+
+    <style>
+    .customer-search-field { position:relative; }
+    .customer-search-results { position:absolute; z-index:30; top:100%; inset-inline:0; max-height:260px; overflow:auto; margin-top:4px; padding:5px; background:#fff; border:1px solid #d0d5dd; border-radius:10px; box-shadow:0 12px 30px rgba(16,24,40,.14); }
+    .customer-search-results[hidden] { display:none !important; }
+    .customer-search-result { display:flex; flex-direction:column; gap:3px; width:100%; padding:9px 11px; border:0; border-radius:7px; background:transparent; color:#172033; text-align:right; cursor:pointer; }
+    .customer-search-result:hover,.customer-search-result:focus { background:#f2f4f7; outline:0; }
+    .customer-search-result small { color:#667085; direction:ltr; text-align:right; }
+    .customer-lookup-message { display:block; margin-top:6px; color:#667085; font-size:.82rem; }
+    .customer-lookup-message.is-found { color:#15803d; }
+    .customer-lookup-message.is-warning { color:#b45309; }
+    .customer-lookup-message.is-missing { color:#b45309; }
+    .customer-modal[hidden] { display:none !important; }
+    .customer-modal { position:fixed; inset:0; z-index:11000; display:grid; place-items:center; padding:20px; }
+    .customer-modal__backdrop { position:absolute; inset:0; background:rgba(15,23,42,.58); }
+    .customer-modal__dialog { position:relative; width:min(100%,480px); max-height:calc(100vh - 40px); overflow:auto; background:#fff; color:#172033; border-radius:16px; box-shadow:0 24px 70px rgba(0,0,0,.25); }
+    .customer-modal__header,.customer-modal__footer { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:18px 22px; }
+    .customer-modal__header { border-bottom:1px solid #e5e7eb; }
+    .customer-modal__header h2 { margin:0 0 5px; font-size:1.15rem; }
+    .customer-modal__header p { margin:0; color:#667085; font-size:.88rem; }
+    .customer-modal__close { border:0; background:transparent; color:#667085; font-size:1.7rem; cursor:pointer; }
+    .customer-modal__body { display:grid; gap:14px; padding:20px 22px; }
+    .customer-modal__body .field { display:grid; gap:6px; }
+    .customer-modal__body input { width:100%; min-height:42px; padding:9px 11px; border:1px solid #d0d5dd; border-radius:8px; }
+    .customer-modal__footer { border-top:1px solid #e5e7eb; justify-content:flex-start; }
+    .customer-modal__error { color:#b42318; background:#fef3f2; padding:10px 12px; border-radius:8px; }
+    body.customer-modal-open { overflow:hidden; }
+    </style>
+}
+
+<script id="sweetsCatalogData" type="application/json">@Html.Raw(safeCatalogJson)</script>
+<script id="sweetsInitialItems" type="application/json">@Html.Raw(initialItemsJson)</script>
+
+@section Scripts {
+<script>
+(function () {
+    const isEdit = @(isEdit ? "true" : "false");
+    const isRetailMode = @(isRetailMode ? "true" : "false");
+    const existingDepositAmount = @Model.ExistingDepositAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    // Persian DatePicker
+    const deliveryInput = document.getElementById('DeliveryAt');
+    const jalaliInput = document.getElementById('DeliveryAtPersian');
+    if (window.jQuery && jQuery.fn.persianDatepicker) {
+        jQuery(jalaliInput).persianDatepicker({
+            format: 'YYYY/MM/DD HH:mm',
+            autoClose: true,
+            initialValue: true,
+            initialValueType: 'persian',
+            timePicker: { enabled: true, meridiem: { enabled: false } },
+            onSelect: function (unixDate) {
+                const d = new Date(unixDate);
+                const pad = n => String(n).padStart(2, '0');
+                deliveryInput.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':00';
+            }
+        });
+    }
+
+    // Referrer lookup
+    const codeInput = document.getElementById('ReferrerCode');
+    const nameOutput = document.getElementById('referrerName');
+    let lookupTimer;
+    function lookupReferrer(code) {
+        clearTimeout(lookupTimer);
+        nameOutput.textContent = '';
+        nameOutput.className = 'referrer-feedback';
+        if (!code) return;
+        nameOutput.textContent = 'در حال بررسی کد معرف…';
+        lookupTimer = setTimeout(async () => {
+            try {
+                const response = await fetch('@Url.Action("LookupReferrer", "Orders")?code=' + encodeURIComponent(code));
+                const result = await response.json();
+                nameOutput.textContent = result.found ? result.fullName : 'کد معرف پیدا نشد';
+                nameOutput.classList.toggle('is-found', result.found);
+                nameOutput.classList.toggle('is-missing', !result.found);
+            } catch {
+                nameOutput.textContent = 'بررسی کد معرف انجام نشد';
+                nameOutput.classList.add('is-missing');
+            }
+        }, 300);
+    }
+    if (codeInput) {
+        codeInput.addEventListener('input', function () {
+            lookupReferrer(this.value.trim());
+        });
+        if (codeInput.value.trim()) {
+            lookupReferrer(codeInput.value.trim());
+        }
+    }
+
+    // Catalog & interactive Sweets Items Grid
+    const catalog = JSON.parse(document.getElementById('sweetsCatalogData')?.textContent || '{}');
+    const initialItems = JSON.parse(document.getElementById('sweetsInitialItems')?.textContent || '[]');
+    const categories = catalog.categories || [];
+    const workshops = catalog.workshops || [];
+    const products = catalog.products || [];
+    const productsById = new Map(products.map(p => [String(p.id), p]));
+
+    const branchSelect = document.getElementById('ProductionBranchId');
+    const branchNotice = document.getElementById('branchRequiredNotice');
+    const categoryFilter = document.getElementById('sweetsCategoryFilter');
+    const quickSearchInput = document.getElementById('sweetsQuickSearch');
+    const quickResultsBox = document.getElementById('sweetsQuickResults');
+    const addEmptyRowBtn = document.getElementById('addEmptySweetsRow');
+    const tbody = document.getElementById('sweetsItemsBody');
+    const depositInput = document.getElementById('RequestedDepositAmount');
+    const calculatedTotalDisplay = document.getElementById('calculatedTotalDisplay');
+
+    const summaryRowCount = document.getElementById('summaryRowCount');
+    const summaryTotalPieces = document.getElementById('summaryTotalPieces');
+    const summaryTotalKg = document.getElementById('summaryTotalKg');
+    const summaryGrandTotal = document.getElementById('summaryGrandTotal');
+
+    const numberFmt = new Intl.NumberFormat('fa-IR');
+    function fmtInt(v) { return numberFmt.format(Math.round(v || 0)); }
+    function fmtDec(v, maxDigits) {
+        return Number(v || 0).toLocaleString('fa-IR', { maximumFractionDigits: maxDigits });
+    }
+
+    function currentBranchId() {
+        return String(branchSelect ? (branchSelect.value || '0') : '0');
+    }
+
+    function getBranchWorkshops() {
+        const bId = currentBranchId();
+        return workshops.filter(w => String(w.branchId) === bId);
+    }
+
+    function updateBranchNotice() {
+        const hasBranch = Number(currentBranchId()) > 0;
+        if (branchNotice) branchNotice.hidden = hasBranch;
+    }
+
+    categories.forEach(cat => {
+        const opt = document.createElement('option');
+        opt.value = String(cat.id);
+        opt.textContent = cat.name;
+        categoryFilter.appendChild(opt);
+    });
+
+    function buildProductSelect(selectedProductId) {
+        const select = document.createElement('select');
+        select.className = 'form-control sweets-product-select';
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = 'انتخاب شیرینی...';
+        select.appendChild(placeholder);
+
+        const catFilter = categoryFilter.value;
+        const filtered = catFilter
+            ? products.filter(p => String(p.categoryId) === catFilter || String(p.id) === String(selectedProductId))
+            : products;
+
+        filtered.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = String(p.id);
+            opt.textContent = p.code ? `${p.name} (${p.code})` : p.name;
+            if (String(p.id) === String(selectedProductId)) opt.selected = true;
+            select.appendChild(opt);
+        });
+        return select;
+    }
+
+    function populateWorkshopSelect(select, productId, preferredWorkshopId) {
+        const prev = preferredWorkshopId !== undefined ? String(preferredWorkshopId || '') : select.value;
+        select.replaceChildren();
+
+        const bId = currentBranchId();
+        const branchWorkshops = getBranchWorkshops();
+
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = Number(bId) > 0
+            ? (branchWorkshops.length ? 'انتخاب کارگاه...' : 'کارگاهی تعریف نشده')
+            : 'ابتدا شعبه را انتخاب کنید';
+        select.appendChild(placeholder);
+
+        let targetWorkshopId = prev;
+        if (!targetWorkshopId && productId) {
+            const prod = productsById.get(String(productId));
+            if (prod && prod.routings && prod.routings[bId]) {
+                targetWorkshopId = String(prod.routings[bId]);
+            } else if (branchWorkshops.length === 1) {
+                targetWorkshopId = String(branchWorkshops[0].id);
+            }
+        } else if (!targetWorkshopId && branchWorkshops.length === 1) {
+            targetWorkshopId = String(branchWorkshops[0].id);
+        }
+
+        let matched = false;
+        branchWorkshops.forEach(w => {
+            const opt = document.createElement('option');
+            opt.value = String(w.id);
+            opt.textContent = w.name;
+            if (String(w.id) === targetWorkshopId) {
+                opt.selected = true;
+                matched = true;
+            }
+            select.appendChild(opt);
+        });
+
+        if (!matched && productId) {
+            const prod = productsById.get(String(productId));
+            const routedId = prod && prod.routings ? String(prod.routings[bId] || '') : '';
+            if (routedId) {
+                Array.from(select.options).forEach(opt => {
+                    if (opt.value === routedId) opt.selected = true;
+                });
+            }
+        }
+    }
+
+    function updateRowMeta(tr) {
+        const productSelect = tr.querySelector('.sweets-product-select');
+        const piecesBadge = tr.querySelector('.sweets-pieces-per-kg');
+        const unitLabel = tr.querySelector('.sweets-unit-pill');
+        const prod = productsById.get(productSelect.value);
+
+        if (!prod) {
+            piecesBadge.textContent = '—';
+            piecesBadge.classList.remove('is-defined');
+            unitLabel.textContent = 'واحد';
+            return;
+        }
+
+        if (prod.piecesPerKg && prod.piecesPerKg > 0) {
+            piecesBadge.textContent = `${fmtDec(prod.piecesPerKg, 2)} عدد`;
+            piecesBadge.classList.add('is-defined');
+        } else {
+            piecesBadge.textContent = 'تنظیم‌نشده';
+            piecesBadge.classList.remove('is-defined');
+        }
+        unitLabel.textContent = prod.unitLabel || 'واحد';
+    }
+
+    function recalcRowFromPieces(tr) {
+        const prod = productsById.get(tr.querySelector('.sweets-product-select').value);
+        const piecesVal = parseFloat(tr.querySelector('.sweets-pieces-input').value);
+        const qtyInput = tr.querySelector('.sweets-qty-input');
+
+        if (!prod || isNaN(piecesVal) || piecesVal <= 0) {
+            updateTotals();
+            return;
+        }
+
+        if (prod.unit === 2 && prod.piecesPerKg && prod.piecesPerKg > 0) {
+            qtyInput.value = (Math.round((piecesVal / prod.piecesPerKg) * 1000) / 1000).toString();
+        } else if (prod.unit === 1) {
+            qtyInput.value = piecesVal.toString();
+        }
+        updateTotals();
+    }
+
+    function recalcRowFromQuantity(tr) {
+        const prod = productsById.get(tr.querySelector('.sweets-product-select').value);
+        const qtyVal = parseFloat(tr.querySelector('.sweets-qty-input').value);
+        const piecesInput = tr.querySelector('.sweets-pieces-input');
+
+        if (prod && !isNaN(qtyVal) && qtyVal > 0 && prod.piecesPerKg && prod.piecesPerKg > 0 && prod.unit === 2) {
+            piecesInput.value = String(Math.round(qtyVal * prod.piecesPerKg));
+        }
+        updateTotals();
+    }
+
+    function reindexRows() {
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        rows.forEach((tr, idx) => {
+            tr.querySelector('.sweets-row-num').textContent = fmtInt(idx + 1);
+            tr.querySelector('.sweets-product-select').name = `Items[${idx}].ProductId`;
+            tr.querySelector('.sweets-workshop-select').name = `Items[${idx}].WorkshopId`;
+            tr.querySelector('.sweets-pieces-input').name = `Items[${idx}].RequestedPieces`;
+            tr.querySelector('.sweets-qty-input').name = `Items[${idx}].Quantity`;
+            tr.querySelector('.sweets-price-input').name = `Items[${idx}].UnitPrice`;
+            tr.querySelector('.sweets-notes-input').name = `Items[${idx}].Notes`;
+        });
+    }
+
+    function updateTotals() {
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        let activeRows = 0;
+        let totalPieces = 0;
+        let totalKg = 0;
+        let grandTotal = 0;
+
+        rows.forEach(tr => {
+            const prodId = tr.querySelector('.sweets-product-select').value;
+            const prod = productsById.get(prodId);
+            const pieces = parseFloat(tr.querySelector('.sweets-pieces-input').value) || 0;
+            const qty = parseFloat(tr.querySelector('.sweets-qty-input').value) || 0;
+            const price = parseFloat(tr.querySelector('.sweets-price-input').value) || 0;
+            const lineTotal = Math.round(Math.max(0, qty) * Math.max(0, price));
+
+            tr.querySelector('.sweets-line-total').textContent = fmtInt(lineTotal) + ' ریال';
+
+            if (prodId || qty > 0 || pieces > 0 || price > 0) {
+                activeRows++;
+            }
+            if (pieces > 0) totalPieces += pieces;
+            if (prod && prod.unit === 2 && qty > 0) {
+                totalKg += qty;
+            } else if (prod && prod.piecesPerKg > 0 && pieces > 0) {
+                totalKg += pieces / prod.piecesPerKg;
+            }
+            grandTotal += lineTotal;
+        });
+
+        summaryRowCount.textContent = `${fmtInt(activeRows)} قلم`;
+        summaryTotalPieces.textContent = `${fmtDec(totalPieces, 0)} عدد`;
+        summaryTotalKg.textContent = `${fmtDec(totalKg, 3)} کیلوگرم`;
+        summaryGrandTotal.textContent = `${fmtInt(grandTotal)} ریال`;
+        calculatedTotalDisplay.textContent = fmtInt(grandTotal);
+
+        const autoDeposit = Math.round(grandTotal * 0.5);
+        const effectiveDeposit = isEdit
+            ? Math.max(existingDepositAmount, Math.min(grandTotal, autoDeposit))
+            : autoDeposit;
+        depositInput.value = String(effectiveDeposit);
+    }
+
+    function createRow(data) {
+        const item = data || {};
+        const tr = document.createElement('tr');
+        tr.className = 'sweets-item-row';
+
+        const tdNum = document.createElement('td');
+        tdNum.className = 'sweets-row-num';
+        tr.appendChild(tdNum);
+
+        const tdProd = document.createElement('td');
+        const productSelect = buildProductSelect(item.productId || '');
+        tdProd.appendChild(productSelect);
+        tr.appendChild(tdProd);
+
+        const tdWork = document.createElement('td');
+        const workshopSelect = document.createElement('select');
+        workshopSelect.className = 'form-control sweets-workshop-select';
+        populateWorkshopSelect(workshopSelect, item.productId || '', item.workshopId || '');
+        tdWork.appendChild(workshopSelect);
+        tr.appendChild(tdWork);
+
+        const tdPpk = document.createElement('td');
+        const ppkBadge = document.createElement('span');
+        ppkBadge.className = 'sweets-pieces-per-kg';
+        tdPpk.appendChild(ppkBadge);
+        tr.appendChild(tdPpk);
+
+        const tdPieces = document.createElement('td');
+        const piecesInput = document.createElement('input');
+        piecesInput.type = 'number';
+        piecesInput.min = '0';
+        piecesInput.step = '1';
+        piecesInput.dir = 'ltr';
+        piecesInput.placeholder = 'مثلاً ۶۰';
+        piecesInput.className = 'form-control sweets-pieces-input';
+        if (item.requestedPieces !== null && item.requestedPieces !== undefined && item.requestedPieces !== '') {
+            piecesInput.value = item.requestedPieces;
+        }
+        tdPieces.appendChild(piecesInput);
+        tr.appendChild(tdPieces);
+
+        const tdQty = document.createElement('td');
+        const qtyWrap = document.createElement('div');
+        qtyWrap.className = 'sweets-qty-wrap';
+        const qtyInput = document.createElement('input');
+        qtyInput.type = 'number';
+        qtyInput.min = '0';
+        qtyInput.step = '0.001';
+        qtyInput.dir = 'ltr';
+        qtyInput.placeholder = '۰';
+        qtyInput.className = 'form-control sweets-qty-input';
+        if (item.quantity !== null && item.quantity !== undefined && item.quantity > 0) {
+            qtyInput.value = item.quantity;
+        }
+        const unitPill = document.createElement('span');
+        unitPill.className = 'sweets-unit-pill';
+        qtyWrap.append(qtyInput, unitPill);
+        tdQty.appendChild(qtyWrap);
+        tr.appendChild(tdQty);
+
+        const tdPrice = document.createElement('td');
+        const priceInput = document.createElement('input');
+        priceInput.type = 'number';
+        priceInput.min = '0';
+        priceInput.step = '1000';
+        priceInput.dir = 'ltr';
+        priceInput.placeholder = '۰';
+        priceInput.className = 'form-control sweets-price-input';
+        if (item.unitPrice !== null && item.unitPrice !== undefined && item.unitPrice > 0) {
+            priceInput.value = item.unitPrice;
+        }
+        tdPrice.appendChild(priceInput);
+        tr.appendChild(tdPrice);
+
+        const tdTotal = document.createElement('td');
+        tdTotal.className = 'sweets-line-total';
+        tdTotal.textContent = '۰ ریال';
+        tr.appendChild(tdTotal);
+
+        const tdNotes = document.createElement('td');
+        const notesInput = document.createElement('input');
+        notesInput.type = 'text';
+        notesInput.maxLength = 500;
+        notesInput.placeholder = 'توضیح اختیاری...';
+        notesInput.className = 'form-control sweets-notes-input';
+        if (item.notes) notesInput.value = item.notes;
+        tdNotes.appendChild(notesInput);
+        tr.appendChild(tdNotes);
+
+        const tdAct = document.createElement('td');
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn-icon-danger';
+        delBtn.title = 'حذف ردیف';
+        delBtn.textContent = '×';
+        tdAct.appendChild(delBtn);
+        tr.appendChild(tdAct);
+
+        productSelect.addEventListener('change', () => {
+            populateWorkshopSelect(workshopSelect, productSelect.value, '');
+            updateRowMeta(tr);
+            if (piecesInput.value) {
+                recalcRowFromPieces(tr);
+            } else {
+                updateTotals();
+            }
+        });
+        piecesInput.addEventListener('input', () => recalcRowFromPieces(tr));
+        qtyInput.addEventListener('input', () => recalcRowFromQuantity(tr));
+        priceInput.addEventListener('input', () => updateTotals());
+
+        tr.querySelectorAll('input, select').forEach(el => {
+            el.addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (el === notesInput) {
+                        const isLast = tr === tbody.lastElementChild;
+                        if (isLast) {
+                            const newRow = createRow();
+                            newRow.querySelector('.sweets-product-select').focus();
+                        } else {
+                            tr.nextElementSibling?.querySelector('.sweets-product-select')?.focus();
+                        }
+                    }
+                }
+            });
+        });
+
+        delBtn.addEventListener('click', () => {
+            tr.remove();
+            if (tbody.children.length === 0) {
+                createRow();
+            } else {
+                reindexRows();
+                updateTotals();
+            }
+        });
+
+        tbody.appendChild(tr);
+        updateRowMeta(tr);
+        reindexRows();
+        updateTotals();
+        return tr;
+    }
+
+    function addOrPopulateProduct(product) {
+        const emptyRow = Array.from(tbody.querySelectorAll('tr')).find(tr => {
+            const p = tr.querySelector('.sweets-product-select').value;
+            const q = tr.querySelector('.sweets-qty-input').value;
+            const pcs = tr.querySelector('.sweets-pieces-input').value;
+            return !p && !q && !pcs;
+        });
+
+        const tr = emptyRow || createRow();
+        const productSelect = tr.querySelector('.sweets-product-select');
+        const workshopSelect = tr.querySelector('.sweets-workshop-select');
+
+        if (!Array.from(productSelect.options).some(o => o.value === String(product.id))) {
+            const opt = document.createElement('option');
+            opt.value = String(product.id);
+            opt.textContent = product.code ? `${product.name} (${product.code})` : product.name;
+            productSelect.appendChild(opt);
+        }
+        productSelect.value = String(product.id);
+        populateWorkshopSelect(workshopSelect, product.id, '');
+        updateRowMeta(tr);
+        updateTotals();
+
+        quickSearchInput.value = '';
+        quickResultsBox.hidden = true;
+        quickResultsBox.replaceChildren();
+
+        const piecesInput = tr.querySelector('.sweets-pieces-input');
+        const qtyInput = tr.querySelector('.sweets-qty-input');
+        if (product.unit === 1 || (product.piecesPerKg && product.piecesPerKg > 0)) {
+            piecesInput.focus();
+        } else {
+            qtyInput.focus();
+        }
+    }
+
+    function renderQuickResults(term) {
+        const normalized = (term || '').trim().toLowerCase();
+        const catId = categoryFilter.value;
+        quickResultsBox.replaceChildren();
+
+        const matches = products.filter(p => {
+            if (catId && String(p.categoryId) !== catId) return false;
+            if (!normalized) return true;
+            return (p.name || '').toLowerCase().includes(normalized) ||
+                   (p.code || '').toLowerCase().includes(normalized) ||
+                   (p.categoryName || '').toLowerCase().includes(normalized);
+        }).slice(0, 25);
+
+        if (matches.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'sweets-quick-empty';
+            empty.textContent = 'شیرینی‌ای با این مشخصات پیدا نشد.';
+            quickResultsBox.appendChild(empty);
+            quickResultsBox.hidden = false;
+            return;
+        }
+
+        matches.forEach((p, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'sweets-quick-result' + (idx === 0 ? ' is-first' : '');
+            btn.dataset.productId = String(p.id);
+
+            const main = document.createElement('div');
+            main.className = 'sweets-quick-result__main';
+            const title = document.createElement('strong');
+            title.textContent = p.name;
+            const code = document.createElement('small');
+            code.textContent = p.code ? `کد: ${p.code}` : '';
+            main.append(title, code);
+
+            const meta = document.createElement('div');
+            meta.className = 'sweets-quick-result__meta';
+            const catSpan = document.createElement('span');
+            catSpan.textContent = `${p.categoryName} · واحد: ${p.unitLabel}`;
+            meta.appendChild(catSpan);
+            if (p.piecesPerKg && p.piecesPerKg > 0) {
+                const ppk = document.createElement('span');
+                ppk.className = 'sweets-quick-ppk';
+                ppk.textContent = `${fmtDec(p.piecesPerKg, 2)} عدد/کیلو`;
+                meta.appendChild(ppk);
+            }
+
+            btn.append(main, meta);
+            btn.addEventListener('click', () => addOrPopulateProduct(p));
+            quickResultsBox.appendChild(btn);
+        });
+
+        quickResultsBox.hidden = false;
+    }
+
+    quickSearchInput.addEventListener('input', () => {
+        renderQuickResults(quickSearchInput.value);
+    });
+    quickSearchInput.addEventListener('focus', () => {
+        renderQuickResults(quickSearchInput.value);
+    });
+    quickSearchInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            const firstBtn = quickResultsBox.querySelector('.sweets-quick-result');
+            if (firstBtn) firstBtn.click();
+        } else if (e.key === 'Escape') {
+            quickResultsBox.hidden = true;
+        }
+    });
+    categoryFilter.addEventListener('change', () => {
+        if (document.activeElement === quickSearchInput || quickSearchInput.value.trim()) {
+            renderQuickResults(quickSearchInput.value);
+        }
+    });
+    document.addEventListener('click', e => {
+        if (!e.target.closest('.sweets-quick-search-field')) {
+            quickResultsBox.hidden = true;
+        }
+    });
+
+    addEmptyRowBtn.addEventListener('click', () => {
+        const row = createRow();
+        row.querySelector('.sweets-product-select').focus();
+    });
+
+    if (branchSelect) {
+        branchSelect.addEventListener('change', () => {
+            updateBranchNotice();
+            tbody.querySelectorAll('tr').forEach(tr => {
+                const prodId = tr.querySelector('.sweets-product-select').value;
+                const workSelect = tr.querySelector('.sweets-workshop-select');
+                populateWorkshopSelect(workSelect, prodId, '');
+            });
+        });
+    }
+
+    updateBranchNotice();
+    if (Array.isArray(initialItems) && initialItems.length > 0) {
+        initialItems.forEach(item => createRow(item));
+    } else {
+        createRow();
+    }
+
+    const orderForm = document.getElementById('sweetsOrderForm');
+    orderForm.addEventListener('submit', function (e) {
+        reindexRows();
+        if (!isEdit) {
+            const custId = document.getElementById('CustomerId');
+            const lookupMsg = document.getElementById('customerLookupMessage');
+            if (!custId || !custId.value) {
+                e.preventDefault();
+                if (lookupMsg) {
+                    lookupMsg.textContent = 'ابتدا مشتری را از نتایج جست‌وجو انتخاب یا مشتری جدید ثبت کنید.';
+                    lookupMsg.className = 'customer-lookup-message is-missing';
+                }
+                document.getElementById('CustomerPhone')?.focus();
+                return;
+            }
+        }
+    });
+
+    if (!isEdit) {
+        const phoneInput = document.getElementById('CustomerPhone');
+        const customerIdInput = document.getElementById('CustomerId');
+        const customerNameInput = document.getElementById('CustomerName');
+        const customerDisplayFirstName = document.getElementById('customerDisplayFirstName');
+        const customerDisplayLastName = document.getElementById('customerDisplayLastName');
+        const lookupMessage = document.getElementById('customerLookupMessage');
+        const customerModal = document.getElementById('customerModal');
+        const modalPhone = document.getElementById('newCustomerPhone');
+        const firstNameInput = document.getElementById('newCustomerFirstName');
+        const lastNameInput = document.getElementById('newCustomerLastName');
+        const modalError = document.getElementById('customerModalError');
+        const saveCustomerButton = document.getElementById('saveNewCustomerButton');
+        const openModalBtn = document.getElementById('openNewCustomerModalBtn');
+        const antiForgeryToken = document.querySelector('#customerAntiForgeryToken input[name="__RequestVerificationToken"]')?.value;
+
+        const searchBoxes = [
+            { input: phoneInput, results: document.getElementById('customerPhoneResults') },
+            { input: customerDisplayFirstName, results: document.getElementById('customerFirstNameResults') },
+            { input: customerDisplayLastName, results: document.getElementById('customerLastNameResults') }
+        ];
+
+        let customerSearchTimer;
+        let customerSearchVersion = 0;
+
+        function hideCustomerResults(except) {
+            searchBoxes.forEach(box => {
+                if (box.results !== except) {
+                    box.results.hidden = true;
+                    box.results.replaceChildren();
+                }
+            });
+        }
+
+        function clearSelectedCustomer() {
+            customerIdInput.value = '';
+            customerNameInput.value = '';
+            customerDisplayFirstName.value = '';
+            customerDisplayLastName.value = '';
+        }
+
+        function selectCustomer(customer) {
+            customerIdInput.value = customer.id;
+            customerNameInput.value = customer.fullName;
+            phoneInput.value = customer.phone || '';
+            customerDisplayFirstName.value = customer.firstName || '';
+            customerDisplayLastName.value = customer.lastName || '';
+
+            if (!customer.isRahkaranLinked && !isRetailMode) {
+                lookupMessage.textContent = 'مشتری شناسایی شد (در راهکاران متصل نیست؛ برای ثبت سفارش شیرینی مانعی ندارد).';
+                lookupMessage.className = 'customer-lookup-message is-found';
+            } else {
+                lookupMessage.textContent = `مشتری انتخاب شد: ${customer.fullName}`;
+                lookupMessage.className = 'customer-lookup-message is-found';
+            }
+        }
+
+        function openCustomerModal(initialPhone) {
+            modalPhone.value = initialPhone || '';
+            firstNameInput.value = '';
+            lastNameInput.value = '';
+            modalError.hidden = true;
+            modalError.textContent = '';
+            customerModal.hidden = false;
+            customerModal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('customer-modal-open');
+            window.setTimeout(() => firstNameInput.focus(), 0);
+        }
+
+        function closeCustomerModal() {
+            customerModal.hidden = true;
+            customerModal.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('customer-modal-open');
+        }
+
+        function renderCustomerResults(container, customers, sourceInput) {
+            container.replaceChildren();
+            if (!customers.length) {
+                const empty = document.createElement('div');
+                empty.className = 'customer-search-result';
+                empty.textContent = 'مشتری‌ای با این مشخصات پیدا نشد';
+                container.appendChild(empty);
+
+                const createButton = document.createElement('button');
+                createButton.type = 'button';
+                createButton.className = 'customer-search-result';
+                createButton.textContent = '＋ ثبت مشتری جدید';
+                createButton.addEventListener('click', () => {
+                    openCustomerModal(phoneInput.value.trim());
+                    if (sourceInput === customerDisplayFirstName) firstNameInput.value = sourceInput.value.trim();
+                    if (sourceInput === customerDisplayLastName) lastNameInput.value = sourceInput.value.trim();
+                });
+                container.appendChild(createButton);
+            } else {
+                customers.forEach(customer => {
+                    const option = document.createElement('button');
+                    option.type = 'button';
+                    option.className = 'customer-search-result';
+                    option.setAttribute('role', 'option');
+                    const name = document.createElement('span');
+                    name.textContent = customer.fullName;
+                    const phone = document.createElement('small');
+                    phone.textContent = customer.phone || 'شماره موبایل ثبت نشده';
+                    option.append(name, phone);
+                    option.addEventListener('click', () => {
+                        customerSearchVersion++;
+                        clearTimeout(customerSearchTimer);
+                        selectCustomer(customer);
+                        hideCustomerResults();
+                    });
+                    container.appendChild(option);
+                });
+            }
+            container.hidden = false;
+        }
+
+        searchBoxes.forEach(box => {
+            box.input.addEventListener('input', () => {
+                customerSearchVersion++;
+                const version = customerSearchVersion;
+                const typedValue = box.input.value;
+                clearSelectedCustomer();
+                box.input.value = typedValue;
+                hideCustomerResults();
+                const term = typedValue.trim();
+                if (term.length < 2) return;
+                clearTimeout(customerSearchTimer);
+                customerSearchTimer = window.setTimeout(async () => {
+                    try {
+                        const response = await fetch('@Url.Action("Search", "Customers")?term=' + encodeURIComponent(term), {
+                            headers: { 'Accept': 'application/json' }
+                        });
+                        if (!response.ok) throw new Error('search-failed');
+                        const result = await response.json();
+                        if (version !== customerSearchVersion) return;
+                        renderCustomerResults(box.results, result.results || [], box.input);
+                    } catch {
+                        if (version !== customerSearchVersion) return;
+                        box.results.replaceChildren();
+                        const error = document.createElement('div');
+                        error.className = 'customer-search-result';
+                        error.textContent = 'جست‌وجوی مشتری انجام نشد';
+                        box.results.appendChild(error);
+                        box.results.hidden = false;
+                    }
+                }, 250);
+            });
+
+            box.input.addEventListener('focus', () => {
+                if (box.input.value.trim().length >= 2)
+                    box.input.dispatchEvent(new Event('input'));
+            });
+        });
+
+        document.addEventListener('click', event => {
+            if (!event.target.closest('.customer-search-field'))
+                hideCustomerResults();
+        });
+
+        let customerLookupVersion = 0;
+        phoneInput.addEventListener('blur', async function () {
+            const requestVersion = ++customerLookupVersion;
+            const phone = phoneInput.value.trim();
+            if (!phone || customerIdInput.value) return;
+            try {
+                const response = await fetch('@Url.Action("LookupByPhone", "Customers")?phone=' + encodeURIComponent(phone), {
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!response.ok) return;
+                const result = await response.json();
+                if (requestVersion !== customerLookupVersion) return;
+                if (result.found) {
+                    selectCustomer(result.customer);
+                } else if (!result.invalid && !result.inactive) {
+                    lookupMessage.textContent = 'مشتری با این شماره پیدا نشد؛ می‌توانید مشتری جدید ثبت کنید.';
+                    lookupMessage.className = 'customer-lookup-message is-missing';
+                }
+            } catch { }
+        });
+
+        openModalBtn?.addEventListener('click', () => openCustomerModal(phoneInput.value.trim()));
+        document.querySelectorAll('[data-customer-modal-close]').forEach(btn => btn.addEventListener('click', closeCustomerModal));
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && !customerModal.hidden) closeCustomerModal();
+        });
+
+        saveCustomerButton.addEventListener('click', async function () {
+            const firstName = firstNameInput.value.trim();
+            const lastName = lastNameInput.value.trim();
+            if (!firstName || !lastName) {
+                modalError.textContent = 'نام و نام خانوادگی را وارد کنید.';
+                modalError.hidden = false;
+                return;
+            }
+            const payload = new FormData();
+            payload.append('FirstName', firstName);
+            payload.append('LastName', lastName);
+            payload.append('Phone', modalPhone.value.trim());
+            if (antiForgeryToken) payload.append('__RequestVerificationToken', antiForgeryToken);
+
+            saveCustomerButton.disabled = true;
+            saveCustomerButton.textContent = 'در حال ثبت…';
+            modalError.hidden = true;
+            try {
+                const response = await fetch('@Url.Action("Create", "Customers")', {
+                    method: 'POST',
+                    body: payload,
+                    headers: { 'Accept': 'application/json' }
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) {
+                    throw new Error(result.message || 'ثبت مشتری انجام نشد.');
+                }
+                selectCustomer(result.customer);
+                closeCustomerModal();
+            } catch (error) {
+                modalError.textContent = error.message || 'ثبت مشتری انجام نشد؛ دوباره تلاش کنید.';
+                modalError.hidden = false;
+            } finally {
+                saveCustomerButton.disabled = false;
+                saveCustomerButton.textContent = 'ثبت و انتخاب مشتری';
+            }
+        });
+
+        if (customerIdInput.value && customerNameInput.value) {
+            lookupMessage.textContent = `مشتری انتخاب‌شده: ${customerNameInput.value}`;
+            lookupMessage.className = 'customer-lookup-message is-found';
+        }
+    }
+})();
+</script>
+}

@@ -1,0 +1,69 @@
+@model IReadOnlyList<CakeOrders.Domain.Entities.SmsLog>
+@using CakeOrders.Web.Helpers
+@{
+    ViewData["Title"] = "گزارش پیامک‌های ارسالی";
+}
+
+<div class="page-heading">
+    <div>
+        <span class="eyebrow">SMS DISPATCH LOGS</span>
+        <h1>گزارش پیامک‌های ارسالی</h1>
+        <p>آخرین پیامک‌های ثبت‌شده و پاسخ وب‌سرویس ملی‌پیامک</p>
+    </div>
+</div>
+
+<partial name="_NotificationsNav" />
+
+<section class="form-panel">
+    @if (Model.Count == 0)
+    {
+        <p class="empty-state">هنوز پیامکی ثبت نشده است.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>تاریخ و ساعت</th>
+                        <th>رویداد / زمان‌بندی</th>
+                        <th>گیرنده</th>
+                        <th>شماره موبایل</th>
+                        <th>متن پیامک</th>
+                        <th>وضعیت</th>
+                        <th>پاسخ درگاه</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var log in Model)
+                    {
+                        <tr>
+                            <td>@PersianDateTime.Format(log.CreatedAtUtc)</td>
+                            <td>
+                                @log.EventType
+                                @if (log.OrderId.HasValue)
+                                {
+                                    <div><a asp-controller="Orders" asp-action="Details" asp-route-id="@log.OrderId.Value">مشاهده سفارش</a></div>
+                                }
+                            </td>
+                            <td>@(log.RecipientLabel ?? "—")</td>
+                            <td dir="ltr">@log.RecipientPhone</td>
+                            <td style="max-width:320px; white-space:normal;">@log.MessageBody</td>
+                            <td>
+                                @if (log.Succeeded)
+                                {
+                                    <span class="status-badge status-success">موفق</span>
+                                }
+                                else
+                                {
+                                    <span class="status-badge status-danger">ناموفق</span>
+                                }
+                            </td>
+                            <td dir="ltr" style="max-width:220px; white-space:normal;">@(log.ProviderResponse ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

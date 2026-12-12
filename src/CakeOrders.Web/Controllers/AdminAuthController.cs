@@ -1,4 +1,5 @@
 ﻿using CakeOrders.Infrastructure.Identity;
+using Microsoft.EntityFrameworkCore;
 using CakeOrders.Web.ViewModels.Account;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -80,7 +81,7 @@ public sealed class AdminAuthController(
             UserName = user.UserName ?? string.Empty,
             Email = user.Email,
             PhoneNumber = user.PhoneNumber,
-            Role = string.Join("، ", roles)
+            Role = string.Join("، ", roles.Select(r => AppRoles.GetTitle(r, user.WorkshopId.HasValue)))
         };
 
         return View(model);

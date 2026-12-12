@@ -2,27 +2,168 @@ using System.Data;
 using System.Security.Claims;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
-using CakeOrders.Web.ViewModels;
+using CakeOrders.Infrastructure.Identity;
+using CakeOrders.Infrastructure.Rahkaran;
+using CakeOrders.Web.ViewModels.Orders;
+using CakeOrders.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CakeOrders.Web.Controllers;
 
-[Authorize(Roles = "Admin,User")]
-public sealed class OrderPaymentsController(CakeOrdersDbContext db) : Controller
+[Authorize(Roles = AppRoles.OperatorRoles)]
+public sealed class OrderPaymentsController(
+    CakeOrdersDbContext db,
+    IOrderProductionRoutingService productionRouting,
+    IOptions<RahkaranOptions> rahkaranOptions,
+    INotificationDispatcherService notificationDispatcher) : Controller
 {
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ReceiveCash(long orderId, decimal amount, PaymentPurpose purpose,
+        string idempotencyKey, string? notes, string? receiptReference, CancellationToken cancellationToken)
+    {
+        if (await IsWorkshopMemberAsync(cancellationToken)) return Forbid();
+        if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 100)
+            return BadRequest("کلید ثبت دریافت وجه معتبر نیست.");
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var order = await db.Orders.FromSqlInterpolated(
+            $"SELECT * FROM [Orders] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {orderId}")
+            .SingleOrDefaultAsync(cancellationToken);
+        if (order is null) return NotFound();
+
+        var existing = await db.OrderCashPayments.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.IdempotencyKey == idempotencyKey, cancellationToken);
+        if (existing is not null)
+        {
+            if (existing.OrderId != orderId) return Conflict("کلید ثبت برای سفارش دیگری استفاده شده است.");
+            await transaction.CommitAsync(cancellationToken);
+            TempData["Success"] = "این دریافت وجه قبلاً ثبت شده است.";
+            return RedirectToAction("Details", "Orders", new { id = orderId });
+        }
+
+        if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount <= 0)
+            return BadRequest("برای سفارش لغوشده یا ردشده، یا سفارشی که مانده ندارد، امکان دریافت وجه وجود ندارد.");
+        if (!Enum.IsDefined(typeof(PaymentPurpose), purpose))
+            return BadRequest("نوع دریافت وجه معتبر نیست.");
+
+        var unresolved = await db.PaymentTransactions.AnyAsync(x => x.OrderId == orderId &&
+            (x.Status == PaymentTransactionStatus.Created || x.Status == PaymentTransactionStatus.Processing ||
+             x.Status == PaymentTransactionStatus.Unknown || x.Status == PaymentTransactionStatus.ReconciliationRequired),
+            cancellationToken);
+        if (unresolved) return Conflict("تراکنش کارت‌خوان باز یا نامشخص وجود دارد؛ ابتدا آن را تعیین تکلیف کنید.");
+
+        var depositRemaining = Math.Max(0, order.RequestedDepositAmount - order.DepositAmount);
+        if (purpose == PaymentPurpose.Deposit && depositRemaining <= 0)
+            return BadRequest("بیعانه قبلاً کامل پرداخت شده است.");
+        if (purpose == PaymentPurpose.Settlement && depositRemaining > 0)
+            return BadRequest("تا پرداخت کامل بیعانه، تسویه مجاز نیست.");
+
+        var limit = purpose == PaymentPurpose.Deposit
+            ? Math.Min(depositRemaining, order.RemainingAmount) : order.RemainingAmount;
+        if (amount <= 0 || amount > limit)
+            return BadRequest("مبلغ باید بیشتر از صفر و حداکثر برابر مانده مجاز باشد.");
+        if (decimal.Truncate(amount) != amount)
+            return BadRequest("مبلغ نقدی باید عدد صحیح و برحسب ریال باشد.");
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(userId)) return Forbid();
+        var now = DateTime.UtcNow;
+
+        var cashPayment = new OrderCashPayment
+        {
+            OrderId = orderId, Amount = amount, Purpose = purpose,
+            ReceivedByUserId = userId, ReceivedAtUtc = now,
+            Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
+            ReceiptReference = string.IsNullOrWhiteSpace(receiptReference) ? null : receiptReference.Trim(),
+            IdempotencyKey = idempotencyKey
+        };
+        db.OrderCashPayments.Add(cashPayment);
+        await db.SaveChangesAsync(cancellationToken); // Generate payment ID before linking its receipt outbox row.
+        order.PaidAmount += amount;
+        if (purpose == PaymentPurpose.Deposit)
+            order.DepositAmount += amount;
+
+        productionRouting.MarkDeliveredIfSettled(order, userId, now);
+
+        // In Retail mode, deposits are sent inside saveSalesOrder.
+        // Settlements only queue a FIN Treasury receipt when FIN settings and customer DLCode are configured.
+        var shouldQueueFinReceipt = !rahkaranOptions.Value.UseRetailSalesOrderApi;
+        if (!shouldQueueFinReceipt && purpose == PaymentPurpose.Settlement)
+        {
+            var finConfigured = await db.RahkaranIntegrationSettings
+                .AsNoTracking()
+                .AnyAsync(x =>
+                    x.Id == 1 &&
+                    x.BranchId > 0 &&
+                    x.CashId > 0 &&
+                    x.SettlementCashAccountingOperationId > 0 &&
+                    x.SettlementCashFlowFactorId > 0,
+                    cancellationToken);
+
+            if (finConfigured && order.CustomerId.HasValue)
+            {
+                shouldQueueFinReceipt = await db.Customers
+                    .AsNoTracking()
+                    .AnyAsync(x =>
+                        x.Id == order.CustomerId.Value &&
+                        x.RahkaranDLCode != null &&
+                        x.RahkaranDLCode != "",
+                        cancellationToken);
+            }
+        }
+
+        if (shouldQueueFinReceipt)
+        {
+            db.RahkaranReceiptOutbox.Add(new RahkaranReceiptOutbox
+            {
+                OrderId = order.Id,
+                OrderCashPaymentId = cashPayment.Id,
+                Source = RahkaranReceiptSource.Cash,
+                Purpose = purpose,
+                Amount = amount,
+                Status = RahkaranReceiptSyncStatus.Pending,
+                CreatedAtUtc = now
+            });
+        }
+
+        if (order.Status is OrderStatus.PendingReview or OrderStatus.Confirmed &&
+            ((order.RequestedDepositAmount > 0 && order.DepositAmount >= order.RequestedDepositAmount) ||
+             (order.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(order.ReferrerCode))))
+        {
+            var routed = await productionRouting.TryRouteBirthdayCakeAsync(
+                order, userId, now, cancellationToken);
+            if (!routed)
+                TempData["Warning"] = "دریافت وجه ثبت شد، اما ارجاع خودکار به‌دلیل آماده نبودن اطلاعات کارگاه انجام نشد.";
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        if (purpose == PaymentPurpose.Deposit)
+            await notificationDispatcher.NotifyDepositPaidAsync(order.Id, amount, cancellationToken);
+        if (order.Status == OrderStatus.Delivered)
+            await notificationDispatcher.NotifyOrderDeliveredAsync(order.Id, cancellationToken);
+        TempData["Success"] = "دریافت نقدی با موفقیت ثبت شد.";
+        return RedirectToAction("Details", "Orders", new { id = orderId });
+    }
+
     [HttpGet]
     public async Task<IActionResult> Start(long orderId, CancellationToken cancellationToken)
     {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
         var order = await db.Orders.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == orderId, cancellationToken);
 
         if (order is null)
             return NotFound();
 
-        if (order.Status == OrderStatus.Cancelled || order.RemainingAmount <= 0)
+        if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount <= 0)
         {
             TempData["Error"] = "این سفارش امکان دریافت وجه بیشتری ندارد.";
             return RedirectToAction("Details", "Orders", new { id = orderId });
@@ -58,6 +199,9 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db) : Controller
         OrderPaymentStartViewModel model,
         CancellationToken cancellationToken)
     {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
         await using var transaction = await db.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
             cancellationToken);
@@ -70,7 +214,7 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db) : Controller
         if (order is null)
             return NotFound();
 
-        if (order.Status == OrderStatus.Cancelled || order.RemainingAmount <= 0)
+        if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount <= 0)
         {
             TempData["Error"] = "این سفارش امکان دریافت وجه بیشتری ندارد.";
             return RedirectToAction("Details", "Orders", new { id = order.Id });
@@ -174,6 +318,9 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db) : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Retry(long paymentId, CancellationToken cancellationToken)
     {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
         await using var transaction = await db.Database.BeginTransactionAsync(
             IsolationLevel.Serializable, cancellationToken);
 
@@ -205,7 +352,7 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db) : Controller
             ? Math.Max(0, order.RequestedDepositAmount - order.DepositAmount)
             : order.RemainingAmount;
 
-        if (hasUnresolved || order.Status == OrderStatus.Cancelled || previous.Amount > available)
+        if (hasUnresolved || order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || previous.Amount > available)
         {
             await transaction.RollbackAsync(cancellationToken);
             TempData["Error"] = "به دلیل وجود تراکنش باز یا تغییر مانده سفارش، امکان ارسال مجدد وجود ندارد.";
@@ -252,6 +399,9 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db) : Controller
     [HttpGet]
     public async Task<IActionResult> Wait(long paymentId, CancellationToken cancellationToken)
     {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
         var payment = await db.PaymentTransactions
             .AsNoTracking()
             .Include(x => x.Order)
@@ -268,6 +418,9 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db) : Controller
     [HttpGet]
     public async Task<IActionResult> Status(long paymentId, CancellationToken cancellationToken)
     {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
         Response.Headers.CacheControl = "no-store";
         Response.Headers.Pragma = "no-cache";
 
@@ -314,23 +467,68 @@ public sealed class OrderPaymentsController(CakeOrdersDbContext db) : Controller
     [HttpGet]
     public async Task<IActionResult> History(long orderId, CancellationToken cancellationToken)
     {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
         var order = await db.Orders.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == orderId, cancellationToken);
 
         if (order is null)
             return NotFound();
 
-        var payments = await db.PaymentTransactions
+        var posPayments = await db.PaymentTransactions
             .AsNoTracking()
             .Where(x => x.OrderId == orderId)
             .OrderByDescending(x => x.CreatedAtUtc)
             .ThenByDescending(x => x.Id)
             .ToListAsync(cancellationToken);
 
-        ViewBag.OrderId = order.Id;
-        ViewBag.OrderNumber = order.OrderNumber;
+        var cashPayments = await db.OrderCashPayments
+            .AsNoTracking()
+            .Where(x => x.OrderId == orderId)
+            .OrderByDescending(x => x.ReceivedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(cancellationToken);
 
-        return View(payments);
+        var receiverIds = cashPayments
+            .Select(x => x.ReceivedByUserId)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct()
+            .ToList();
+
+        var cashReceiverNames = receiverIds.Count == 0
+            ? new Dictionary<string, string>()
+            : await db.Users
+                .AsNoTracking()
+                .Where(x => receiverIds.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, x => x.DisplayName, cancellationToken);
+
+        var model = new OrderPaymentHistoryViewModel
+        {
+            OrderId = order.Id,
+            OrderNumber = order.OrderNumber,
+            FinalAmount = order.FinalAmount,
+            RequestedDepositAmount = order.RequestedDepositAmount,
+            DepositAmount = order.DepositAmount,
+            PaidAmount = order.PaidAmount,
+            RemainingAmount = order.RemainingAmount,
+            CashPayments = cashPayments,
+            CashReceiverNames = cashReceiverNames,
+            PosPayments = posPayments
+        };
+
+        return View(model);
+    }
+
+    private async Task<bool> IsWorkshopMemberAsync(CancellationToken cancellationToken)
+    {
+        if (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager))
+            return false;
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return await db.Users.AsNoTracking()
+            .AnyAsync(x => x.Id == userId && x.IsActive && x.WorkshopId != null,
+                cancellationToken);
     }
 
     private async Task<List<SelectListItem>> GetAvailableRegisters(

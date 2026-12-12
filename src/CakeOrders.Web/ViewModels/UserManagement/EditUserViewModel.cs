@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace CakeOrders.Web.ViewModels.UserManagement;
 
@@ -24,4 +24,15 @@ public sealed class EditUserViewModel
     public string Role { get; set; } = "User";
 
     public bool IsActive { get; set; }
+
+    // Specialist permissions (for Role == "User" without WorkshopId)
+    public bool CanManuallyConfirmOrders { get; set; }
+    public bool CanCancelOrders { get; set; }
+    public bool CanEditOrders { get; set; } = true;
+    public bool CanViewReports { get; set; }
+    public bool CanManageCustomers { get; set; } = true;
+    public bool CanPrintOrderSlip { get; set; } = true;
+
+    public bool CanConfigureSpecialistPermissions { get; set; }
+    public bool CanChangeRole { get; set; }
 }

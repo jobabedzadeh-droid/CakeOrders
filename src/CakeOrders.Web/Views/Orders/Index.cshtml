@@ -1,4 +1,4 @@
-@model CakeOrders.Web.ViewModels.OrderListViewModel
+@model CakeOrders.Web.ViewModels.Orders.OrderListViewModel
 @using CakeOrders.Domain.Entities
 @using CakeOrders.Web.Helpers
 
@@ -46,6 +46,19 @@
                         <option value="@((int)item)"
                                 selected="@(Model.Status == item)">
                             @StatusText(item)
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <div class="form-field">
+                <label>نوع سفارش</label>
+                <select name="kind">
+                    <option value="">همه سفارش‌ها</option>
+                    @foreach (var item in Enum.GetValues<OrderKind>())
+                    {
+                        <option value="@((int)item)" selected="@(Model.Kind == item)">
+                            @(item == OrderKind.BirthdayCake ? "کیک تولد" : "شیرینی")
                         </option>
                     }
                 </select>
@@ -102,6 +115,16 @@
                        value="@Model.DeliveryTo?.ToString("yyyy-MM-dd")" />
             </div>
 
+        
+            <div class="form-field">
+                <label for="pageSizeSelect">تعداد در هر صفحه</label>
+                <select id="pageSizeSelect" name="pageSize" onchange="this.form.submit()">
+                    @foreach (var size in new[] { 10, 20, 50, 100 })
+                    {
+                        <option value="@size" selected="@(Model.PageSize == size)">@size سفارش</option>
+                    }
+                </select>
+            </div>
         </div>
 
         <div class="form-actions">
@@ -141,7 +164,7 @@
                     <tr>
                         <th>شماره سفارش</th>
                         <th>مشتری</th>
-                        <th>نوع کیک</th>
+                        <th>نوع سفارش / محصول</th>
                         <th>کانال</th>
                         <th>زمان تحویل</th>
                         <th>مبلغ نهایی</th>
@@ -163,7 +186,17 @@
                                 <small>@order.CustomerPhone</small>
                             </td>
 
-                            <td>@CakeTypeText(order.CakeType)</td>
+                            <td>
+                                @if (order.Kind == OrderKind.BirthdayCake)
+                                {
+                                    <span>کیک تولد</span>
+                                    <small>@CakeTypeText(order.CakeType)</small>
+                                }
+                                else
+                                {
+                                    <span>شیرینی</span>
+                                }
+                            </td>
 
                             <td>
                                 @(order.Channel == OrderChannel.Online
@@ -201,15 +234,21 @@
 
                             <td>
                                 <span class="status">
-                                    @(order.RequestedDepositAmount > order.DepositAmount && order.Status == OrderStatus.PendingReview ? "در انتظار پرداخت بیعانه" : StatusText(order.Status))
+                                    @(order.Status == OrderStatus.PendingReview && order.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(order.ReferrerCode)
+                                    ? "در انتظار ثبت کد معرف"
+                                    : order.Status == OrderStatus.PendingReview && order.RequestedDepositAmount == 0
+                                        ? "در انتظار ارجاع به کارگاه"
+                                        : order.RequestedDepositAmount > order.DepositAmount && order.Status == OrderStatus.PendingReview
+                                            ? "در انتظار پرداخت بیعانه"
+                                            : StatusText(order.Status))
                                 </span>
                             </td>
 
                             <td>
-                                <a asp-action="Details"
-                                   asp-route-id="@order.Id">
-                                    جزئیات
-                                </a>
+                                <div style="display:flex; gap:8px; align-items:center;">
+                                    <a asp-action="Details" asp-route-id="@order.Id">جزئیات</a>
+                                    <a asp-action="Print" asp-route-id="@order.Id" target="_blank">چاپ</a>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -227,8 +266,10 @@
                        asp-route-search="@Model.Search"
                        asp-route-status="@Model.Status"
                        asp-route-channel="@Model.Channel"
+                       asp-route-kind="@Model.Kind"
                        asp-route-deliveryFrom="@Model.DeliveryFrom?.ToString("yyyy-MM-dd")"
                        asp-route-deliveryTo="@Model.DeliveryTo?.ToString("yyyy-MM-dd")"
+                       asp-route-pageSize="@Model.PageSize"
                        asp-route-page="@(Model.Page - 1)">
                         قبلی
                     </a>
@@ -244,8 +285,10 @@
                        asp-route-search="@Model.Search"
                        asp-route-status="@Model.Status"
                        asp-route-channel="@Model.Channel"
+                       asp-route-kind="@Model.Kind"
                        asp-route-deliveryFrom="@Model.DeliveryFrom?.ToString("yyyy-MM-dd")"
                        asp-route-deliveryTo="@Model.DeliveryTo?.ToString("yyyy-MM-dd")"
+                       asp-route-pageSize="@Model.PageSize"
                        asp-route-page="@(Model.Page + 1)">
                         بعدی
                     </a>
@@ -262,6 +305,7 @@
     {
         OrderStatus.PendingReview => "در انتظار بررسی",
         OrderStatus.Confirmed => "تأیید شده",
+        OrderStatus.SentToWorkshop => "ارسال‌شده به کارگاه",
         OrderStatus.Rejected => "رد شده",
         OrderStatus.InProduction => "در حال تولید",
         OrderStatus.ReadyForDelivery => "آماده تحویل",

@@ -1,0 +1,113 @@
+@model IReadOnlyList<CakeOrders.Domain.Entities.NotificationScheduleRule>
+@using CakeOrders.Domain.Entities
+@{
+    ViewData["Title"] = "زمان‌بندی‌های اعلان و پیامک";
+}
+
+<div class="page-heading">
+    <div>
+        <span class="eyebrow">SCHEDULED ALERTS &amp; SMS</span>
+        <h1>زمان‌بندی‌های اعلان و پیامک</h1>
+        <p>تعریف یادآورهای ابتدای روز یا پیش از تحویل برای مشتریان، کارشناسان، مسئول سفارشات، کارگاه و شماره‌های دلخواه</p>
+    </div>
+    <a asp-action="CreateSchedule" class="btn btn-primary">+ افزودن زمان‌بندی جدید</a>
+</div>
+
+<partial name="_NotificationsNav" />
+
+@if (TempData["Success"] is string msg)
+{
+    <div class="alert alert-success">@msg</div>
+}
+
+<section class="form-panel">
+    @if (Model.Count == 0)
+    {
+        <div class="empty-state">
+            <h3>هنوز زمان‌بندی تعریف نشده است</h3>
+            <p>می‌توانید قوانینی مثل «ابتدای روز ۰۸:۰۰»، «۴ ساعت مانده به تحویل» یا «۱ ساعت مانده به تحویل» بسازید.</p>
+            <a asp-action="CreateSchedule" class="btn btn-primary">ایجاد اولین زمان‌بندی</a>
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>عنوان</th>
+                        <th>زمان اجرا</th>
+                        <th>نوع سفارش</th>
+                        <th>دریافت‌کنندگان</th>
+                        <th>کانال‌ها</th>
+                        <th>وضعیت</th>
+                        <th>عملیات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var rule in Model)
+                    {
+                        var timingText = rule.TriggerType == NotificationScheduleTriggerType.StartOfDay
+                            ? $"ابتدای روز ساعت {(rule.DailyTimeMinutes ?? 480) / 60:00}:{(rule.DailyTimeMinutes ?? 480) % 60:00}"
+                            : $"{rule.MinutesBeforeDelivery ?? 60} دقیقه مانده به تحویل";
+
+                        var recipients = new List<string>();
+                        if (rule.NotifyCustomer) recipients.Add("مشتری");
+                        if (rule.NotifyOrderCreator) recipients.Add("کارشناس سفارش");
+                        if (rule.NotifyOrderManagers) recipients.Add("مسئول سفارشات");
+                        if (rule.NotifyAssignedWorkshopManager) recipients.Add("مسئول کارگاه");
+                        if (rule.NotifyAdmins) recipients.Add("مدیر سیستم");
+                        if (!string.IsNullOrWhiteSpace(rule.CustomPhoneNumbers)) recipients.Add("شماره‌های دلخواه");
+
+                        <tr>
+                            <td><strong>@rule.Title</strong></td>
+                            <td>@timingText</td>
+                            <td>
+                                @(rule.OrderKindFilter switch
+                                {
+                                    OrderKind.BirthdayCake => "کیک تولد",
+                                    OrderKind.Sweets => "شیرینی",
+                                    _ => "همه سفارش‌ها"
+                                })
+                            </td>
+                            <td>@string.Join("، ", recipients)</td>
+                            <td>
+                                @(rule.SendSms && rule.SendInAppNotification
+                                    ? "پیامک + نوتیفیکیشن"
+                                    : rule.SendSms ? "فقط پیامک" : "فقط نوتیفیکیشن")
+                            </td>
+                            <td>
+                                @if (rule.IsEnabled)
+                                {
+                                    <span class="status-badge status-success">فعال</span>
+                                }
+                                else
+                                {
+                                    <span class="status-badge status-danger">غیرفعال</span>
+                                }
+                            </td>
+                            <td>
+                                <div class="table-actions">
+                                    <a asp-action="EditSchedule" asp-route-id="@rule.Id" class="btn btn-secondary btn-sm">ویرایش</a>
+                                    <form asp-action="ToggleSchedule" method="post" style="display:inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@rule.Id" />
+                                        <button type="submit" class="btn btn-light btn-sm">
+                                            @(rule.IsEnabled ? "غیرفعال‌سازی" : "فعال‌سازی")
+                                        </button>
+                                    </form>
+                                    <form asp-action="DeleteSchedule" method="post" style="display:inline"
+                                          onsubmit="return confirm('آیا از حذف این زمان‌بندی مطمئن هستید؟');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@rule.Id" />
+                                        <button type="submit" class="btn btn-danger btn-sm">حذف</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
