@@ -340,7 +340,7 @@
             }
             <div class="form-group">
                 <label for="cashAmount">مبلغ دریافتی (ریال)</label>
-                <input id="cashAmount" name="amount" type="number" min="1"
+                <input id="cashAmount" name="amount" data-money type="number" min="1"
                        max="@maxCashAmount.ToString(CultureInfo.InvariantCulture)"
                        value="@defaultCashInt.ToString(CultureInfo.InvariantCulture)"
                        step="1" class="form-control" required />

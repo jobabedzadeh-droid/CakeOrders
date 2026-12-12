@@ -80,7 +80,7 @@
 
             <div class="field">
                 <label asp-for="PricePerKg"></label>
-                <input asp-for="PricePerKg" type="number" min="0" step="1000" />
+                <input asp-for="PricePerKg" data-money type="number" min="0" step="1000" />
                 <span asp-validation-for="PricePerKg"></span>
             </div>
 
@@ -180,7 +180,7 @@
         <div class="form-grid">
             <div class="field">
                 <label asp-for="RequestedDepositAmount"></label>
-                <input asp-for="RequestedDepositAmount" type="number" min="0" step="1000" />
+                <input asp-for="RequestedDepositAmount" data-money type="number" min="0" step="1000" />
                 <span asp-validation-for="RequestedDepositAmount"></span>
             </div>
 

@@ -185,7 +185,7 @@
             </div>
             <div class="field">
                 <label asp-for="RequestedDepositAmount">مبلغ بیعانه درخواستی (۵۰٪ خودکار)</label>
-                <input asp-for="RequestedDepositAmount" type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
+                <input asp-for="RequestedDepositAmount" data-money type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
                 <small id="autoDepositHint">
                     مبلغ کل: <strong id="calculatedTotalDisplay">@Model.CalculatedTotal.ToString("N0")</strong> · بیعانه به‌صورت خودکار ۵۰٪ مبلغ کل محاسبه می‌شود.
                     @if (isEdit && Model.ExistingDepositAmount > 0)
@@ -544,7 +544,7 @@
             const prod = productsById.get(prodId);
             const pieces = parseFloat(tr.querySelector('.sweets-pieces-input').value) || 0;
             const qty = parseFloat(tr.querySelector('.sweets-qty-input').value) || 0;
-            const price = parseFloat(tr.querySelector('.sweets-price-input').value) || 0;
+            const price = Number(MoneyInputs.getValue(tr.querySelector('.sweets-price-input'))) || 0;
             const lineTotal = Math.round(Math.max(0, qty) * Math.max(0, price));
 
             tr.querySelector('.sweets-line-total').textContent = fmtInt(lineTotal) + ' ریال';
@@ -571,7 +571,7 @@
         const effectiveDeposit = isEdit
             ? Math.max(existingDepositAmount, Math.min(grandTotal, autoDeposit))
             : autoDeposit;
-        depositInput.value = String(effectiveDeposit);
+        MoneyInputs.setValue(depositInput, effectiveDeposit);
     }
 
     function createRow(data) {
@@ -645,6 +645,7 @@
         if (item.unitPrice !== null && item.unitPrice !== undefined && item.unitPrice > 0) {
             priceInput.value = item.unitPrice;
         }
+        MoneyInputs.enable(priceInput);
         tdPrice.appendChild(priceInput);
         tr.appendChild(tdPrice);
 

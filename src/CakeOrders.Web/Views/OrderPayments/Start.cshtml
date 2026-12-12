@@ -60,6 +60,7 @@
                 <label asp-for="Amount">مبلغ پرداخت (ریال)</label>
                 <input asp-for="Amount"
                        id="paymentAmount"
+                       data-money
                        type="number"
                        min="1"
                        max="@Model.RemainingAmount"
@@ -95,12 +96,12 @@
             function syncPaymentAmount() {
                 const isSettlement = purpose.value === '@((int)PaymentPurpose.Settlement)';
                 if (isSettlement) {
-                    amount.value = String(remaining);
+                    MoneyInputs.setValue(amount, remaining);
                     amount.readOnly = true;
                 } else {
                     amount.readOnly = false;
-                    if (!amount.value || Number(amount.value) > remaining) {
-                        amount.value = String(remaining);
+                    if (!amount.value || Number(MoneyInputs.getValue(amount)) > remaining) {
+                        MoneyInputs.setValue(amount, remaining);
                     }
                 }
             }
