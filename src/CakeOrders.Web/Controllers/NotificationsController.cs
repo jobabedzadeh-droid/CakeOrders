@@ -203,7 +203,9 @@ public sealed class NotificationsController(
             SmsPatternId = rule.SmsPatternId,
             SmsPatternVariables = rule.SmsPatternVariables,
             SendInAppNotification = rule.SendInAppNotification,
-            MessageTemplate = rule.MessageTemplate
+            MessageTemplate = rule.TriggerType == NotificationScheduleTriggerType.StartOfDay
+                ? DailyOrderReminder.EffectiveTemplate(rule.MessageTemplate)
+                : rule.MessageTemplate
         });
     }
 
@@ -466,9 +468,28 @@ public sealed class NotificationsController(
     {
         dailyMinutes = 480;
 
-        ValidatePattern(model.SmsPatternId, model.SmsPatternVariables, nameof(model.SmsPatternVariables));
-        RequireMessage(model.SendInAppNotification || (model.SendSms && model.SmsPatternId is null),
-            model.MessageTemplate, nameof(model.MessageTemplate));
+        if (model.TriggerType == NotificationScheduleTriggerType.StartOfDay)
+        {
+            if (model.SendSms && model.SmsPatternId.HasValue)
+            {
+                var variables = OrderNotificationTemplate.SplitPatternVariables(model.SmsPatternVariables);
+                if (!DailyOrderReminder.IsDigestPattern(variables))
+                {
+                    ModelState.AddModelError(nameof(model.SmsPatternVariables),
+                        "پترن ابتدای روز باید OrderRows داشته باشد. متغیرهای دیگر می‌توانند DeliveryDay و DeliveryDate باشند.");
+                }
+            }
+            else if (model.SendSms && !string.IsNullOrWhiteSpace(model.SmsPatternVariables))
+            {
+                ModelState.AddModelError(nameof(model.SmsPatternVariables), "شناسه پترن ابتدای روز را وارد کنید.");
+            }
+        }
+        else
+        {
+            ValidatePattern(model.SmsPatternId, model.SmsPatternVariables, nameof(model.SmsPatternVariables));
+            RequireMessage(model.SendInAppNotification || (model.SendSms && model.SmsPatternId is null),
+                model.MessageTemplate, nameof(model.MessageTemplate));
+        }
 
         if (!model.SendSms && !model.SendInAppNotification)
         {

@@ -14,13 +14,13 @@ public static class PersianDateTime
         return ToPersianDigits(text);
     }
 
-    public static string FormatDate(DateTime value)
+    public static string FormatDate(DateTime value, bool usePersianDigits = true)
     {
         var local = value.Kind == DateTimeKind.Utc
             ? value.ToLocalTime()
             : value;
         var text = $"{Calendar.GetYear(local):0000}/{Calendar.GetMonth(local):00}/{Calendar.GetDayOfMonth(local):00}";
-        return ToPersianDigits(text);
+        return usePersianDigits ? ToPersianDigits(text) : text;
     }
 
     public static string FormatDayOfWeek(DateTime value)

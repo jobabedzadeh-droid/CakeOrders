@@ -132,9 +132,14 @@
             </div>
             <div class="form-field">
                 <label asp-for="SmsPatternVariables">ترتیب متغیرهای پترن</label>
-                <input asp-for="SmsPatternVariables" dir="ltr" placeholder="OrderNumber, CustomerName, DeliveryTime" />
+                <input asp-for="SmsPatternVariables" id="SmsPatternVariablesInput" dir="ltr" placeholder="OrderNumber, CustomerName, DeliveryTime" />
                 <span asp-validation-for="SmsPatternVariables"></span>
                 <small>نام متغیرها را با ویرگول و به ترتیب {0}، {1} و جایگاه‌های بعدی وارد کنید.</small>
+                <small id="DailyPatternHelp" hidden>
+                    برای گزارش روزانه، پترن تأییدشدهٔ جداگانه‌ای با جایگاه فهرست سفارش‌ها ثبت کنید.
+                    برای الگوی <code>سفارشات روز {0} {1}</code> و <code>{2}</code> در خط بعد،
+                    ترتیب را <code>DeliveryDay, DeliveryDate, OrderRows</code> بنویسید.
+                </small>
             </div>
         </div>
 
@@ -142,7 +147,12 @@
             <label asp-for="MessageTemplate">متن پیامک عادی و اعلان داخل سامانه</label>
             <textarea asp-for="MessageTemplate" id="MessageTemplateInput" rows="3"></textarea>
             <span asp-validation-for="MessageTemplate"></span>
-            <small>
+            <small id="DailyTemplateHelp" hidden>
+                <code>{DeliveryDay}</code> نام روز، <code>{DeliveryDate}</code> تاریخ شمسی و
+                <code>{OrderRows}</code> فهرست سفارش‌ها بر اساس ساعت تحویل.
+                اگر متن خالی باشد یا فهرست سفارش‌ها را نداشته باشد، قالب پیش‌فرض استفاده می‌شود.
+            </small>
+            <small id="OrderTemplateHelp">
                 متغیرهای قابل استفاده:
                 <code>{OrderNumber}</code> شماره سفارش،
                 <code>{OrderKind}</code> نوع سفارش،
@@ -169,14 +179,33 @@
             const triggerSelect = document.getElementById('TriggerTypeSelect');
             const dailyGroup = document.getElementById('DailyTimeGroup');
             const beforeGroup = document.getElementById('BeforeDeliveryGroup');
+            const dailyTemplateHelp = document.getElementById('DailyTemplateHelp');
+            const orderTemplateHelp = document.getElementById('OrderTemplateHelp');
+            const dailyPatternHelp = document.getElementById('DailyPatternHelp');
+            const patternVariables = document.getElementById('SmsPatternVariablesInput');
+            const message = document.getElementById('MessageTemplateInput');
+            const dailyTemplate = 'سفارشات روز {DeliveryDay} {DeliveryDate}\n{OrderRows}';
 
             function syncVisibility() {
                 const isStartOfDay = triggerSelect.value === '1';
                 dailyGroup.style.display = isStartOfDay ? '' : 'none';
                 beforeGroup.style.display = isStartOfDay ? 'none' : '';
+                dailyTemplateHelp.hidden = !isStartOfDay;
+                dailyPatternHelp.hidden = !isStartOfDay;
+                orderTemplateHelp.hidden = isStartOfDay;
+                patternVariables.placeholder = isStartOfDay
+                    ? 'DeliveryDay, DeliveryDate, OrderRows'
+                    : 'OrderNumber, CustomerName, DeliveryTime';
             }
 
-            triggerSelect.addEventListener('change', syncVisibility);
+            triggerSelect.addEventListener('change', function () {
+                if (triggerSelect.value === '1' && !message.value.toLowerCase().includes('{orderrows}')) {
+                    message.value = dailyTemplate;
+                } else if (triggerSelect.value === '2' && message.value === dailyTemplate) {
+                    message.value = 'یادآوری سفارش {OrderNumber} برای مشتری {CustomerName} ساعت {DeliveryTime}';
+                }
+                syncVisibility();
+            });
             syncVisibility();
 
             window.applyPreset = function (kind) {
@@ -189,7 +218,7 @@
                     triggerSelect.value = '1';
                     daily.value = '08:00';
                     title.value = 'یادآور ابتدای روز سفارش‌های تحویلی امروز';
-                    msg.value = 'سفارش {OrderNumber} ({OrderKind}) مربوط به {CustomerName} امروز ساعت {DeliveryTime} موعد تحویل دارد. کارگاه: {WorkshopNames}';
+                    msg.value = dailyTemplate;
                 } else if (kind === '4h') {
                     triggerSelect.value = '2';
                     mins.value = '240';

@@ -211,124 +211,209 @@ public sealed class NotificationDispatcherService(
             return;
 
         var printSettings = await GetOrCreatePrintSettingsAsync(cancellationToken);
-        var smsSettings = await GetOrCreateSmsSettingsAsync(cancellationToken);
+        var recipients = (await GetScheduleRecipientsAsync(rule, [order], cancellationToken))[order.Id];
+        var message = RenderTemplate(rule.MessageTemplate, order, printSettings, GetWorkshopNames(order));
 
-        var activeTasks = order.ProductionTasks
-            .Where(t => t.Status is not (ProductionTaskStatus.Rejected or ProductionTaskStatus.Cancelled))
-            .ToList();
-        var workshopNames = string.Join("، ",
-            activeTasks.Select(t => t.Workshop?.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct());
-
-        var message = RenderTemplate(rule.MessageTemplate, order, printSettings, workshopNames);
-        var smsTargets = new Dictionary<string, string>(StringComparer.Ordinal); // phone -> label
-        var inAppUserIds = new HashSet<string>(StringComparer.Ordinal);
-
-        if (rule.NotifyCustomer)
+        if (rule.SendInAppNotification)
         {
-            var rawCustomerPhone = !string.IsNullOrWhiteSpace(order.CustomerPhone)
-                ? order.CustomerPhone
-                : order.Customer?.Phone;
-            if (CustomerPhoneNormalizer.TryNormalize(rawCustomerPhone, out var normCustomer))
-                smsTargets.TryAdd(normCustomer, $"مشتری ({order.CustomerName ?? "مشتری"})");
+            await CreateInAppNotificationsAsync(recipients.UserIds, $"{rule.Title} — سفارش {order.OrderNumber}",
+                message, $"/Orders/Details/{order.Id}", cancellationToken);
         }
 
-        if (rule.NotifyOrderCreator && !string.IsNullOrWhiteSpace(order.CreatedByUserId))
+        if (rule.SendSms && recipients.Phones.Count > 0)
         {
-            var creator = await db.Users.AsNoTracking()
-                .Where(u => u.Id == order.CreatedByUserId && u.IsActive)
-                .Select(u => new { u.Id, u.DisplayName, u.PhoneNumber })
-                .SingleOrDefaultAsync(cancellationToken);
+            var smsSettings = await GetOrCreateSmsSettingsAsync(cancellationToken);
+            await SendOrderReminderSmsAsync(rule, order, smsSettings, printSettings, message,
+                recipients.Phones, cancellationToken);
+        }
+    }
 
-            if (creator is not null)
+    public async Task DispatchDailyScheduleRuleAsync(
+        NotificationScheduleRule rule, DateTime localDay, IReadOnlyCollection<long> orderIds,
+        CancellationToken cancellationToken = default)
+    {
+        var dayStartUtc = localDay.ToUniversalTime();
+        var dayEndUtc = localDay.AddDays(1).ToUniversalTime();
+        var orders = await db.Orders.AsNoTracking()
+            .Where(order => orderIds.Contains(order.Id) &&
+                order.Status != OrderStatus.Cancelled && order.Status != OrderStatus.Rejected &&
+                order.Status != OrderStatus.Delivered &&
+                order.DeliveryAt >= dayStartUtc && order.DeliveryAt < dayEndUtc &&
+                (!rule.OrderKindFilter.HasValue || order.Kind == rule.OrderKindFilter.Value))
+            .Include(order => order.Customer)
+            .Include(order => order.ProductionBranch)
+            .Include(order => order.Items)
+            .Include(order => order.ProductionTasks).ThenInclude(task => task.Workshop)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+        if (orders.Count == 0)
+            return;
+
+        var recipientsByOrder = await GetScheduleRecipientsAsync(rule, orders, cancellationToken);
+        var ordersByUser = new Dictionary<string, List<Order>>(StringComparer.Ordinal);
+        var ordersByPhone = new Dictionary<string, (string Label, List<Order> Orders)>(StringComparer.Ordinal);
+
+        foreach (var order in orders)
+        {
+            var recipients = recipientsByOrder[order.Id];
+            foreach (var userId in recipients.UserIds)
             {
-                inAppUserIds.Add(creator.Id);
-                if (CustomerPhoneNormalizer.TryNormalize(creator.PhoneNumber, out var normCreator))
-                    smsTargets.TryAdd(normCreator, $"کارشناس سفارش ({creator.DisplayName})");
+                if (!ordersByUser.TryGetValue(userId, out var userOrders))
+                    ordersByUser[userId] = userOrders = [];
+                userOrders.Add(order);
+            }
+
+            foreach (var (phone, label) in recipients.Phones)
+            {
+                if (!ordersByPhone.TryGetValue(phone, out var target))
+                    ordersByPhone[phone] = target = (label, []);
+                target.Orders.Add(order);
             }
         }
 
-        if (rule.NotifyOrderManagers)
+        if (rule.SendInAppNotification)
         {
-            foreach (var mgr in await userManager.GetUsersInRoleAsync(AppRoles.OrderManager))
+            foreach (var (userId, userOrders) in ordersByUser)
             {
-                if (!mgr.IsActive) continue;
-                inAppUserIds.Add(mgr.Id);
-                if (CustomerPhoneNormalizer.TryNormalize(mgr.PhoneNumber, out var normMgr))
-                    smsTargets.TryAdd(normMgr, $"مسئول سفارشات ({mgr.DisplayName})");
-            }
-        }
-
-        if (rule.NotifyAdmins)
-        {
-            foreach (var admin in await userManager.GetUsersInRoleAsync(AppRoles.Admin))
-            {
-                if (!admin.IsActive) continue;
-                inAppUserIds.Add(admin.Id);
-                if (CustomerPhoneNormalizer.TryNormalize(admin.PhoneNumber, out var normAdmin))
-                    smsTargets.TryAdd(normAdmin, $"مدیر سیستم ({admin.DisplayName})");
-            }
-        }
-
-        if (rule.NotifyAssignedWorkshopManager)
-        {
-            var workshopIds = activeTasks.Select(t => t.WorkshopId).Distinct().ToList();
-            if (workshopIds.Count > 0)
-            {
-                var workshopManagers = await db.Users.AsNoTracking()
-                    .Where(u => u.IsActive &&
-                                u.WorkshopId.HasValue &&
-                                workshopIds.Contains(u.WorkshopId.Value) &&
-                                u.WorkshopRole == WorkshopMemberRole.Manager)
-                    .Select(u => new { u.Id, u.DisplayName, u.PhoneNumber })
-                    .ToListAsync(cancellationToken);
-
-                foreach (var wm in workshopManagers)
+                foreach (var (message, _) in DailyOrderReminder.CreateMessages(localDay, userOrders, rule.MessageTemplate))
                 {
-                    inAppUserIds.Add(wm.Id);
-                    if (CustomerPhoneNormalizer.TryNormalize(wm.PhoneNumber, out var normWm))
-                        smsTargets.TryAdd(normWm, $"مسئول کارگاه ({wm.DisplayName})");
+                    await CreateInAppNotificationsAsync([userId], rule.Title, message, null, cancellationToken);
                 }
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(rule.CustomPhoneNumbers))
+        if (!rule.SendSms || ordersByPhone.Count == 0)
+            return;
+
+        var smsSettings = await GetOrCreateSmsSettingsAsync(cancellationToken);
+        var variables = OrderNotificationTemplate.SplitPatternVariables(rule.SmsPatternVariables);
+        if (rule.SmsPatternId.HasValue && !DailyOrderReminder.IsDigestPattern(variables))
         {
-            var tokens = rule.CustomPhoneNumbers.Split(
-                new[] { ',', '،', ';', '\n', '\r', ' ' },
-                StringSplitOptions.RemoveEmptyEntries);
-            foreach (var token in tokens)
+            // Existing approved per-order patterns need their original variables until reconfigured.
+            var printSettings = await GetOrCreatePrintSettingsAsync(cancellationToken);
+            foreach (var order in orders)
             {
-                if (CustomerPhoneNormalizer.TryNormalize(token, out var normCustom))
-                    smsTargets.TryAdd(normCustom, "شماره دلخواه");
+                var message = RenderTemplate(rule.MessageTemplate, order, printSettings, GetWorkshopNames(order));
+                await SendOrderReminderSmsAsync(rule, order, smsSettings, printSettings, message,
+                    recipientsByOrder[order.Id].Phones, cancellationToken);
+            }
+            return;
+        }
+
+        foreach (var (phone, target) in ordersByPhone)
+        {
+            var messages = DailyOrderReminder.CreateMessages(localDay, target.Orders, rule.MessageTemplate,
+                rule.SmsPatternId, variables);
+            foreach (var (message, pattern) in messages)
+            {
+                await ExecuteSmsSendAndLogAsync(smsSettings, phone, target.Label, $"زمان‌بندی: {rule.Title}",
+                    message, null, rule.Id, cancellationToken, pattern);
+            }
+        }
+    }
+
+    private sealed record ScheduleUser(string Id, string? DisplayName, string? PhoneNumber, long? WorkshopId);
+    private sealed record ScheduleRecipients(Dictionary<string, string> Phones, HashSet<string> UserIds);
+
+    private async Task<Dictionary<long, ScheduleRecipients>> GetScheduleRecipientsAsync(
+        NotificationScheduleRule rule, IReadOnlyCollection<Order> orders, CancellationToken cancellationToken)
+    {
+        var creators = new Dictionary<string, ScheduleUser>(StringComparer.Ordinal);
+        if (rule.NotifyOrderCreator)
+        {
+            var creatorIds = orders.Select(order => order.CreatedByUserId)
+                .Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToArray();
+            creators = await db.Users.AsNoTracking()
+                .Where(user => user.IsActive && creatorIds.Contains(user.Id))
+                .Select(user => new ScheduleUser(user.Id, user.DisplayName, user.PhoneNumber, user.WorkshopId))
+                .ToDictionaryAsync(user => user.Id, StringComparer.Ordinal, cancellationToken);
+        }
+
+        var workshopManagers = new List<ScheduleUser>();
+        if (rule.NotifyAssignedWorkshopManager)
+        {
+            var workshopIds = orders.SelectMany(GetActiveProductionTasks)
+                .Select(task => task.WorkshopId).Distinct().ToArray();
+            workshopManagers = await db.Users.AsNoTracking()
+                .Where(user => user.IsActive && user.WorkshopRole == WorkshopMemberRole.Manager &&
+                    user.WorkshopId.HasValue && workshopIds.Contains(user.WorkshopId.Value))
+                .Select(user => new ScheduleUser(user.Id, user.DisplayName, user.PhoneNumber, user.WorkshopId))
+                .ToListAsync(cancellationToken);
+        }
+
+        var orderManagers = rule.NotifyOrderManagers
+            ? await userManager.GetUsersInRoleAsync(AppRoles.OrderManager)
+            : [];
+        var admins = rule.NotifyAdmins ? await userManager.GetUsersInRoleAsync(AppRoles.Admin) : [];
+        var customPhones = (rule.CustomPhoneNumbers ?? string.Empty)
+            .Split([',', '،', ';', '\n', '\r', ' '], StringSplitOptions.RemoveEmptyEntries);
+
+        var results = new Dictionary<long, ScheduleRecipients>();
+        foreach (var order in orders)
+        {
+            var phones = new Dictionary<string, string>(StringComparer.Ordinal);
+            var userIds = new HashSet<string>(StringComparer.Ordinal);
+
+            if (rule.NotifyCustomer)
+            {
+                var number = string.IsNullOrWhiteSpace(order.CustomerPhone) ? order.Customer?.Phone : order.CustomerPhone;
+                AddPhone(number, $"مشتری ({order.CustomerName ?? "مشتری"})");
+            }
+
+            if (order.CreatedByUserId is { } creatorId && creators.TryGetValue(creatorId, out var creator))
+                AddUser(creator.Id, creator.PhoneNumber, $"کارشناس سفارش ({creator.DisplayName})");
+
+            foreach (var manager in orderManagers.Where(user => user.IsActive))
+                AddUser(manager.Id, manager.PhoneNumber, $"مسئول سفارشات ({manager.DisplayName})");
+
+            foreach (var admin in admins.Where(user => user.IsActive))
+                AddUser(admin.Id, admin.PhoneNumber, $"مدیر سیستم ({admin.DisplayName})");
+
+            var assignedWorkshopIds = GetActiveProductionTasks(order).Select(task => task.WorkshopId).ToHashSet();
+            foreach (var manager in workshopManagers.Where(user =>
+                user.WorkshopId is long workshopId && assignedWorkshopIds.Contains(workshopId)))
+            {
+                AddUser(manager.Id, manager.PhoneNumber, $"مسئول کارگاه ({manager.DisplayName})");
+            }
+
+            foreach (var phone in customPhones)
+                AddPhone(phone, "شماره دلخواه");
+
+            results.Add(order.Id, new ScheduleRecipients(phones, userIds));
+
+            void AddPhone(string? phone, string label)
+            {
+                if (CustomerPhoneNormalizer.TryNormalize(phone, out var normalized))
+                    phones.TryAdd(normalized, label);
+            }
+
+            void AddUser(string userId, string? phone, string label)
+            {
+                userIds.Add(userId);
+                AddPhone(phone, label);
             }
         }
 
-        if (rule.SendInAppNotification && inAppUserIds.Count > 0)
-        {
-            await CreateInAppNotificationsAsync(
-                inAppUserIds,
-                $"{rule.Title} — سفارش {order.OrderNumber}",
-                message,
-                $"/Orders/Details/{order.Id}",
-                cancellationToken);
-        }
+        return results;
+    }
 
-        if (rule.SendSms && smsTargets.Count > 0)
+    private static IEnumerable<ProductionTask> GetActiveProductionTasks(Order order) =>
+        order.ProductionTasks.Where(task =>
+            task.Status is not (ProductionTaskStatus.Rejected or ProductionTaskStatus.Cancelled));
+
+    private static string GetWorkshopNames(Order order) =>
+        string.Join("، ", GetActiveProductionTasks(order).Select(task => task.Workshop?.Name)
+            .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct());
+
+    private async Task SendOrderReminderSmsAsync(
+        NotificationScheduleRule rule, Order order, SmsSettings smsSettings, PrintSettings printSettings,
+        string message, Dictionary<string, string> phones, CancellationToken cancellationToken)
+    {
+        var pattern = BuildPattern(rule.SmsPatternId, rule.SmsPatternVariables, order, printSettings, GetWorkshopNames(order));
+        foreach (var (phone, label) in phones)
         {
-            var pattern = BuildPattern(rule.SmsPatternId, rule.SmsPatternVariables, order, printSettings, workshopNames);
-            foreach (var (phone, label) in smsTargets)
-            {
-                await ExecuteSmsSendAndLogAsync(
-                    smsSettings,
-                    phone,
-                    label,
-                    $"زمان‌بندی: {rule.Title}",
-                    message,
-                    order.Id,
-                    rule.Id,
-                    cancellationToken,
-                    pattern);
-            }
+            await ExecuteSmsSendAndLogAsync(smsSettings, phone, label, $"زمان‌بندی: {rule.Title}",
+                message, order.Id, rule.Id, cancellationToken, pattern);
         }
     }
 

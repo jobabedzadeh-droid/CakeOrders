@@ -18,6 +18,10 @@ public interface INotificationDispatcherService
         long orderId,
         CancellationToken cancellationToken = default);
 
+    Task DispatchDailyScheduleRuleAsync(
+        NotificationScheduleRule rule, DateTime localDay, IReadOnlyCollection<long> orderIds,
+        CancellationToken cancellationToken = default);
+
     Task<MelliPayamakSendResult> SendTestSmsAsync(
         string toPhone,
         string message,

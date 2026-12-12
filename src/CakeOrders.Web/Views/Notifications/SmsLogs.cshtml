@@ -48,7 +48,7 @@
                             </td>
                             <td>@(log.RecipientLabel ?? "—")</td>
                             <td dir="ltr">@log.RecipientPhone</td>
-                            <td style="max-width:320px; white-space:normal;">@log.MessageBody</td>
+                            <td style="max-width:320px; white-space:pre-line;">@log.MessageBody</td>
                             <td>
                                 @if (log.Succeeded)
                                 {

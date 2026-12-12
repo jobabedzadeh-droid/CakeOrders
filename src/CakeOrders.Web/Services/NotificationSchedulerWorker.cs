@@ -76,14 +76,10 @@ public sealed class NotificationSchedulerWorker(
                 if (rule.OrderKindFilter.HasValue && order.Kind != rule.OrderKindFilter.Value)
                     continue;
 
-                var localDelivery = order.DeliveryAt.Kind == DateTimeKind.Utc
-                    ? order.DeliveryAt.ToLocalTime()
-                    : order.DeliveryAt;
-
                 if (rule.TriggerType == NotificationScheduleTriggerType.StartOfDay)
                 {
                     var dailyMinutes = Math.Clamp(rule.DailyTimeMinutes ?? 480, 0, 1439);
-                    if (localDelivery.Date == nowLocal.Date &&
+                    if (DailyOrderReminder.ToLocalDeliveryTime(order.DeliveryAt).Date == nowLocal.Date &&
                         nowLocal.TimeOfDay >= TimeSpan.FromMinutes(dailyMinutes))
                     {
                         dueItems.Add((order.Id, $"DAY:{nowLocal:yyyy-MM-dd}"));
@@ -92,6 +88,9 @@ public sealed class NotificationSchedulerWorker(
                 else if (rule.TriggerType == NotificationScheduleTriggerType.BeforeDelivery)
                 {
                     var leadMinutes = Math.Clamp(rule.MinutesBeforeDelivery ?? 60, 1, 10080);
+                    var localDelivery = order.DeliveryAt.Kind == DateTimeKind.Utc
+                        ? order.DeliveryAt.ToLocalTime()
+                        : order.DeliveryAt;
                     var triggerAt = localDelivery.AddMinutes(-leadMinutes);
                     if (nowLocal >= triggerAt && localDelivery > nowLocal)
                     {
@@ -112,30 +111,51 @@ public sealed class NotificationSchedulerWorker(
                 .Select(x => $"{x.OrderId}:{x.OccurrenceKey}")
                 .ToHashSet(StringComparer.Ordinal);
 
-            foreach (var (orderId, occurrenceKey) in dueItems)
+            var unclaimed = dueItems.Where(item => !existingKeys.Contains($"{item.OrderId}:{item.OccurrenceKey}")).ToArray();
+            if (unclaimed.Length == 0)
+                continue;
+
+            if (rule.TriggerType == NotificationScheduleTriggerType.StartOfDay)
             {
-                if (existingKeys.Contains($"{orderId}:{occurrenceKey}"))
-                    continue;
-
-                db.NotificationScheduleDispatches.Add(new NotificationScheduleDispatch
+                if (await TryClaimAsync(db, rule.Id, unclaimed, ct))
                 {
-                    ScheduleRuleId = rule.Id,
-                    OrderId = orderId,
-                    OccurrenceKey = occurrenceKey,
-                    DispatchedAtUtc = DateTime.UtcNow
-                });
-
-                try
-                {
-                    await db.SaveChangesAsync(ct);
-                    await dispatcher.DispatchScheduleRuleAsync(rule, orderId, ct);
+                    await dispatcher.DispatchDailyScheduleRuleAsync(
+                        rule, nowLocal.Date, unclaimed.Select(item => item.OrderId).ToArray(), ct);
                 }
-                catch (DbUpdateException)
-                {
-                    // Already recorded concurrently; skip duplicate dispatch.
-                    db.ChangeTracker.Clear();
-                }
+                continue;
             }
+
+            foreach (var item in unclaimed)
+            {
+                if (await TryClaimAsync(db, rule.Id, [item], ct))
+                    await dispatcher.DispatchScheduleRuleAsync(rule, item.OrderId, ct);
+            }
+        }
+    }
+
+    private static async Task<bool> TryClaimAsync(
+        CakeOrdersDbContext db, long scheduleRuleId,
+        IReadOnlyCollection<(long OrderId, string OccurrenceKey)> items, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        db.NotificationScheduleDispatches.AddRange(items.Select(item => new NotificationScheduleDispatch
+        {
+            ScheduleRuleId = scheduleRuleId,
+            OrderId = item.OrderId,
+            OccurrenceKey = item.OccurrenceKey,
+            DispatchedAtUtc = now
+        }));
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
+        {
+            // Another worker reserved at least one of these orders. Re-evaluate the batch on the next poll.
+            db.ChangeTracker.Clear();
+            return false;
         }
     }
 }
