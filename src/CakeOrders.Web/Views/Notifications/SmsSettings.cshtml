@@ -51,7 +51,7 @@
             </div>
 
             <div class="form-field">
-                <label asp-for="FromNumber">شماره خط اختصاصی / فرستنده</label>
+                <label asp-for="FromNumber">شماره فرستنده برای ارسال عادی</label>
                 <input asp-for="FromNumber" dir="ltr" placeholder="5000..." />
                 <span asp-validation-for="FromNumber"></span>
             </div>
@@ -65,14 +65,33 @@
             <code>{TotalAmount}</code>، <code>{DepositAmount}</code>، <code>{RemainingAmount}</code>، <code>{StoreTitle}</code>
         </p>
 
+        <p class="text-muted">
+            برای ارسال عادی، شناسه پترن را خالی بگذارید. برای ارسال پترنی، شناسه الگوی تأییدشده در ملی‌پیامک
+            و نام متغیرها را با ویرگول و به ترتیب جایگاه‌های <code>{0}</code>، <code>{1}</code> و بعد از آن وارد کنید.
+            نام متغیرها را بدون آکولاد بنویسید.
+        </p>
+
         <div class="sms-template-list">
             <div class="sms-template-card">
                 <label class="checkbox-field">
                     <input asp-for="SendOnOrderCreated" type="checkbox" />
                     ارسال پیامک پس از ثبت سفارش
                 </label>
+                <label asp-for="OrderCreatedTemplate">متن ارسال عادی</label>
                 <textarea asp-for="OrderCreatedTemplate" rows="2"></textarea>
                 <span asp-validation-for="OrderCreatedTemplate"></span>
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label asp-for="OrderCreatedPatternId">شناسه پترن ملی‌پیامک</label>
+                        <input asp-for="OrderCreatedPatternId" dir="ltr" min="1" />
+                        <span asp-validation-for="OrderCreatedPatternId"></span>
+                    </div>
+                    <div class="form-field">
+                        <label asp-for="OrderCreatedPatternVariables">ترتیب متغیرهای پترن</label>
+                        <input asp-for="OrderCreatedPatternVariables" dir="ltr" placeholder="CustomerName, OrderKind, OrderNumber, StoreTitle, DeliveryDate, DeliveryTime" />
+                        <span asp-validation-for="OrderCreatedPatternVariables"></span>
+                    </div>
+                </div>
             </div>
 
             <div class="sms-template-card">
@@ -80,8 +99,21 @@
                     <input asp-for="SendOnDepositPaid" type="checkbox" />
                     ارسال پیامک پس از پرداخت بیعانه
                 </label>
+                <label asp-for="DepositPaidTemplate">متن ارسال عادی</label>
                 <textarea asp-for="DepositPaidTemplate" rows="2"></textarea>
                 <span asp-validation-for="DepositPaidTemplate"></span>
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label asp-for="DepositPaidPatternId">شناسه پترن ملی‌پیامک</label>
+                        <input asp-for="DepositPaidPatternId" dir="ltr" min="1" />
+                        <span asp-validation-for="DepositPaidPatternId"></span>
+                    </div>
+                    <div class="form-field">
+                        <label asp-for="DepositPaidPatternVariables">ترتیب متغیرهای پترن</label>
+                        <input asp-for="DepositPaidPatternVariables" dir="ltr" placeholder="CustomerName, OrderNumber, PaidNowAmount, RemainingAmount" />
+                        <span asp-validation-for="DepositPaidPatternVariables"></span>
+                    </div>
+                </div>
             </div>
 
             <div class="sms-template-card">
@@ -89,8 +121,21 @@
                     <input asp-for="SendOnReadyForDelivery" type="checkbox" />
                     ارسال پیامک هنگام آماده تحویل شدن سفارش
                 </label>
+                <label asp-for="ReadyForDeliveryTemplate">متن ارسال عادی</label>
                 <textarea asp-for="ReadyForDeliveryTemplate" rows="2"></textarea>
                 <span asp-validation-for="ReadyForDeliveryTemplate"></span>
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label asp-for="ReadyForDeliveryPatternId">شناسه پترن ملی‌پیامک</label>
+                        <input asp-for="ReadyForDeliveryPatternId" dir="ltr" min="1" />
+                        <span asp-validation-for="ReadyForDeliveryPatternId"></span>
+                    </div>
+                    <div class="form-field">
+                        <label asp-for="ReadyForDeliveryPatternVariables">ترتیب متغیرهای پترن</label>
+                        <input asp-for="ReadyForDeliveryPatternVariables" dir="ltr" placeholder="CustomerName, OrderNumber, StoreTitle" />
+                        <span asp-validation-for="ReadyForDeliveryPatternVariables"></span>
+                    </div>
+                </div>
             </div>
 
             <div class="sms-template-card">
@@ -98,8 +143,21 @@
                     <input asp-for="SendOnDelivered" type="checkbox" />
                     ارسال پیامک پس از تحویل سفارش به مشتری
                 </label>
+                <label asp-for="DeliveredTemplate">متن ارسال عادی</label>
                 <textarea asp-for="DeliveredTemplate" rows="2"></textarea>
                 <span asp-validation-for="DeliveredTemplate"></span>
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label asp-for="DeliveredPatternId">شناسه پترن ملی‌پیامک</label>
+                        <input asp-for="DeliveredPatternId" dir="ltr" min="1" />
+                        <span asp-validation-for="DeliveredPatternId"></span>
+                    </div>
+                    <div class="form-field">
+                        <label asp-for="DeliveredPatternVariables">ترتیب متغیرهای پترن</label>
+                        <input asp-for="DeliveredPatternVariables" dir="ltr" placeholder="CustomerName, OrderNumber" />
+                        <span asp-validation-for="DeliveredPatternVariables"></span>
+                    </div>
+                </div>
             </div>
 
             <div class="sms-template-card">
@@ -107,8 +165,21 @@
                     <input asp-for="SendOnCancelled" type="checkbox" />
                     ارسال پیامک پس از لغو سفارش
                 </label>
+                <label asp-for="CancelledTemplate">متن ارسال عادی</label>
                 <textarea asp-for="CancelledTemplate" rows="2"></textarea>
                 <span asp-validation-for="CancelledTemplate"></span>
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label asp-for="CancelledPatternId">شناسه پترن ملی‌پیامک</label>
+                        <input asp-for="CancelledPatternId" dir="ltr" min="1" />
+                        <span asp-validation-for="CancelledPatternId"></span>
+                    </div>
+                    <div class="form-field">
+                        <label asp-for="CancelledPatternVariables">ترتیب متغیرهای پترن</label>
+                        <input asp-for="CancelledPatternVariables" dir="ltr" placeholder="CustomerName, OrderNumber, StoreTitle" />
+                        <span asp-validation-for="CancelledPatternVariables"></span>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -130,6 +201,16 @@
             <div class="form-field">
                 <label for="testMessage">متن پیامک آزمایشی (اختیاری)</label>
                 <input id="testMessage" name="testMessage" placeholder="پیامک آزمایشی سامانه CakeOrders" />
+            </div>
+        </div>
+        <div class="form-grid">
+            <div class="form-field">
+                <label for="testPatternId">شناسه پترن برای آزمایش ارسال پترنی</label>
+                <input id="testPatternId" name="testPatternId" type="number" dir="ltr" min="1" />
+            </div>
+            <div class="form-field">
+                <label for="testPatternValues">مقادیر آزمایشی پترن، هر مقدار در یک خط</label>
+                <textarea id="testPatternValues" name="testPatternValues" rows="3" maxlength="2000"></textarea>
             </div>
         </div>
         <div class="form-actions">

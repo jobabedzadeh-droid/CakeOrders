@@ -27,33 +27,48 @@ public sealed class SmsSettingsViewModel
 
     public bool SendOnOrderCreated { get; set; } = true;
 
-    [Required(ErrorMessage = "متن پیامک ثبت سفارش الزامی است.")]
     [MaxLength(1000)]
-    public string OrderCreatedTemplate { get; set; } = string.Empty;
+    public string? OrderCreatedTemplate { get; set; } = string.Empty;
+    [Range(1, int.MaxValue, ErrorMessage = "شناسه پترن باید یک عدد مثبت باشد.")]
+    public int? OrderCreatedPatternId { get; set; }
+    [MaxLength(500)]
+    public string? OrderCreatedPatternVariables { get; set; }
 
     public bool SendOnDepositPaid { get; set; } = true;
 
-    [Required(ErrorMessage = "متن پیامک پرداخت بیعانه الزامی است.")]
     [MaxLength(1000)]
-    public string DepositPaidTemplate { get; set; } = string.Empty;
+    public string? DepositPaidTemplate { get; set; } = string.Empty;
+    [Range(1, int.MaxValue, ErrorMessage = "شناسه پترن باید یک عدد مثبت باشد.")]
+    public int? DepositPaidPatternId { get; set; }
+    [MaxLength(500)]
+    public string? DepositPaidPatternVariables { get; set; }
 
     public bool SendOnReadyForDelivery { get; set; } = true;
 
-    [Required(ErrorMessage = "متن پیامک آماده تحویل الزامی است.")]
     [MaxLength(1000)]
-    public string ReadyForDeliveryTemplate { get; set; } = string.Empty;
+    public string? ReadyForDeliveryTemplate { get; set; } = string.Empty;
+    [Range(1, int.MaxValue, ErrorMessage = "شناسه پترن باید یک عدد مثبت باشد.")]
+    public int? ReadyForDeliveryPatternId { get; set; }
+    [MaxLength(500)]
+    public string? ReadyForDeliveryPatternVariables { get; set; }
 
     public bool SendOnDelivered { get; set; }
 
-    [Required(ErrorMessage = "متن پیامک تحویل سفارش الزامی است.")]
     [MaxLength(1000)]
-    public string DeliveredTemplate { get; set; } = string.Empty;
+    public string? DeliveredTemplate { get; set; } = string.Empty;
+    [Range(1, int.MaxValue, ErrorMessage = "شناسه پترن باید یک عدد مثبت باشد.")]
+    public int? DeliveredPatternId { get; set; }
+    [MaxLength(500)]
+    public string? DeliveredPatternVariables { get; set; }
 
     public bool SendOnCancelled { get; set; } = true;
 
-    [Required(ErrorMessage = "متن پیامک لغو سفارش الزامی است.")]
     [MaxLength(1000)]
-    public string CancelledTemplate { get; set; } = string.Empty;
+    public string? CancelledTemplate { get; set; } = string.Empty;
+    [Range(1, int.MaxValue, ErrorMessage = "شناسه پترن باید یک عدد مثبت باشد.")]
+    public int? CancelledPatternId { get; set; }
+    [MaxLength(500)]
+    public string? CancelledPatternVariables { get; set; }
 }
 
 public sealed class NotificationScheduleFormViewModel
@@ -87,10 +102,13 @@ public sealed class NotificationScheduleFormViewModel
     public string? CustomPhoneNumbers { get; set; }
 
     public bool SendSms { get; set; } = true;
+    [Range(1, int.MaxValue, ErrorMessage = "شناسه پترن باید یک عدد مثبت باشد.")]
+    public int? SmsPatternId { get; set; }
+    [MaxLength(500)]
+    public string? SmsPatternVariables { get; set; }
     public bool SendInAppNotification { get; set; } = true;
 
-    [Required(ErrorMessage = "متن پیام الزامی است.")]
     [MaxLength(2000)]
-    public string MessageTemplate { get; set; } =
+    public string? MessageTemplate { get; set; } =
         "یادآوری سفارش {OrderNumber} ({OrderKind}) برای مشتری {CustomerName} - زمان تحویل: {DeliveryDate} ساعت {DeliveryTime} - کارگاه: {WorkshopNames}";
 }

@@ -305,6 +305,13 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("SmsPatternId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SmsPatternVariables")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("IsEnabled", "TriggerType");
@@ -1473,6 +1480,41 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<int?>("CancelledPatternId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CancelledPatternVariables")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int?>("DeliveredPatternId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DeliveredPatternVariables")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int?>("DepositPaidPatternId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DepositPaidPatternVariables")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int?>("OrderCreatedPatternId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OrderCreatedPatternVariables")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int?>("ReadyForDeliveryPatternId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReadyForDeliveryPatternVariables")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.HasKey("Id");
 

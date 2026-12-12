@@ -31,30 +31,45 @@ public sealed class SmsSettings
     [MaxLength(1000)]
     public string OrderCreatedTemplate { get; set; } =
         "{CustomerName} عزیز، سفارش {OrderKind} شما به شماره {OrderNumber} در {StoreTitle} ثبت شد. زمان تحویل: {DeliveryDate} ساعت {DeliveryTime}.";
+    public int? OrderCreatedPatternId { get; set; }
+    [MaxLength(500)]
+    public string? OrderCreatedPatternVariables { get; set; }
 
     public bool SendOnDepositPaid { get; set; } = true;
 
     [MaxLength(1000)]
     public string DepositPaidTemplate { get; set; } =
         "{CustomerName} عزیز، بیعانه سفارش {OrderNumber} به مبلغ {DepositAmount} ریال ثبت و سفارش شما تأیید شد. مانده: {RemainingAmount} ریال.";
+    public int? DepositPaidPatternId { get; set; }
+    [MaxLength(500)]
+    public string? DepositPaidPatternVariables { get; set; }
 
     public bool SendOnReadyForDelivery { get; set; } = true;
 
     [MaxLength(1000)]
     public string ReadyForDeliveryTemplate { get; set; } =
         "{CustomerName} عزیز، سفارش {OrderNumber} آماده تحویل است. لطفاً در زمان مقرر به {StoreTitle} مراجعه فرمایید.";
+    public int? ReadyForDeliveryPatternId { get; set; }
+    [MaxLength(500)]
+    public string? ReadyForDeliveryPatternVariables { get; set; }
 
     public bool SendOnDelivered { get; set; }
 
     [MaxLength(1000)]
     public string DeliveredTemplate { get; set; } =
         "{CustomerName} عزیز، سفارش {OrderNumber} تحویل شد. از خرید شما سپاسگزاریم.";
+    public int? DeliveredPatternId { get; set; }
+    [MaxLength(500)]
+    public string? DeliveredPatternVariables { get; set; }
 
     public bool SendOnCancelled { get; set; } = true;
 
     [MaxLength(1000)]
     public string CancelledTemplate { get; set; } =
         "{CustomerName} عزیز، سفارش {OrderNumber} لغو شد. جهت پیگیری با {StoreTitle} تماس بگیرید.";
+    public int? CancelledPatternId { get; set; }
+    [MaxLength(500)]
+    public string? CancelledPatternVariables { get; set; }
 
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
@@ -88,6 +103,9 @@ public sealed class NotificationScheduleRule
     public string? CustomPhoneNumbers { get; set; }
 
     public bool SendSms { get; set; } = true;
+    public int? SmsPatternId { get; set; }
+    [MaxLength(500)]
+    public string? SmsPatternVariables { get; set; }
     public bool SendInAppNotification { get; set; } = true;
 
     [MaxLength(2000)]

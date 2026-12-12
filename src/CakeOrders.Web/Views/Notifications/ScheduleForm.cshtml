@@ -123,8 +123,23 @@
             </div>
         </div>
 
+        <div class="form-grid">
+            <div class="form-field">
+                <label asp-for="SmsPatternId">شناسه پترن ملی‌پیامک</label>
+                <input asp-for="SmsPatternId" dir="ltr" min="1" />
+                <span asp-validation-for="SmsPatternId"></span>
+                <small>برای ارسال پیامک عادی، این فیلد را خالی بگذارید.</small>
+            </div>
+            <div class="form-field">
+                <label asp-for="SmsPatternVariables">ترتیب متغیرهای پترن</label>
+                <input asp-for="SmsPatternVariables" dir="ltr" placeholder="OrderNumber, CustomerName, DeliveryTime" />
+                <span asp-validation-for="SmsPatternVariables"></span>
+                <small>نام متغیرها را با ویرگول و به ترتیب {0}، {1} و جایگاه‌های بعدی وارد کنید.</small>
+            </div>
+        </div>
+
         <div class="form-field form-field-full" style="margin-top:16px;">
-            <label asp-for="MessageTemplate">متن پیام</label>
+            <label asp-for="MessageTemplate">متن پیامک عادی و اعلان داخل سامانه</label>
             <textarea asp-for="MessageTemplate" id="MessageTemplateInput" rows="3"></textarea>
             <span asp-validation-for="MessageTemplate"></span>
             <small>

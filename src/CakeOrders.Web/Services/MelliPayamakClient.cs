@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -9,27 +10,60 @@ public sealed class MelliPayamakClient(
 {
     private const string EndpointUrl = "https://rest.payamak-panel.com/api/SendSMS/SendSMS";
 
-    public async Task<MelliPayamakSendResult> SendAsync(
+    public Task<MelliPayamakSendResult> SendAsync(
         string username,
         string password,
         string from,
         string to,
         string text,
+        CancellationToken cancellationToken = default) =>
+        PostAsync(EndpointUrl, JsonContent.Create(new
+        {
+            username = username.Trim(),
+            password,
+            to = to.Trim(),
+            from = from.Trim(),
+            text,
+            isFlash = false
+        }), to, isPattern: false, cancellationToken);
+
+    public Task<MelliPayamakSendResult> SendPatternAsync(
+        string username,
+        string password,
+        string to,
+        MelliPayamakPattern pattern,
         CancellationToken cancellationToken = default)
     {
+        if (pattern.BodyId <= 0 || pattern.Values.Any(value => value.Contains(';')))
+        {
+            return Task.FromResult(new MelliPayamakSendResult(
+                false, null, "شناسه پترن باید مثبت باشد و مقدار متغیرها نباید شامل ; باشد."));
+        }
+
+        var payload = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["username"] = username.Trim(),
+            ["password"] = password,
+            ["to"] = to.Trim(),
+            ["bodyId"] = pattern.BodyId.ToString(CultureInfo.InvariantCulture),
+            ["text"] = string.Join(';', pattern.Values)
+        });
+
+        return PostAsync("https://rest.payamak-panel.com/api/SendSMS/BaseServiceNumber2",
+            payload, to, isPattern: true, cancellationToken);
+    }
+
+    private async Task<MelliPayamakSendResult> PostAsync(
+        string endpoint,
+        HttpContent payload,
+        string to,
+        bool isPattern,
+        CancellationToken cancellationToken)
+    {
+        using var requestContent = payload;
         try
         {
-            var payload = new
-            {
-                username = username.Trim(),
-                password,
-                to = to.Trim(),
-                from = from.Trim(),
-                text,
-                isFlash = false
-            };
-
-            using var response = await httpClient.PostAsJsonAsync(EndpointUrl, payload, cancellationToken);
+            using var response = await httpClient.PostAsync(endpoint, requestContent, cancellationToken);
             var raw = await response.Content.ReadAsStringAsync(cancellationToken);
 
             if (!response.IsSuccessStatusCode)
@@ -45,17 +79,25 @@ public sealed class MelliPayamakClient(
                 string? strStatus = null;
                 string? value = null;
 
-                if (root.TryGetProperty("RetStatus", out var retProp) && retProp.ValueKind == JsonValueKind.Number)
-                    retStatus = retProp.GetInt32();
-                if (root.TryGetProperty("StrRetStatus", out var strProp))
+                if (root.ValueKind != JsonValueKind.Object)
+                    return new MelliPayamakSendResult(false, null, Limit(raw, 500));
+
+                if (root.TryGetProperty("RetStatus", out var retProp) &&
+                    int.TryParse(retProp.ToString(), CultureInfo.InvariantCulture, out var status))
+                    retStatus = status;
+                if (root.TryGetProperty("StrRetStatus", out var strProp) && strProp.ValueKind == JsonValueKind.String)
                     strStatus = strProp.GetString();
                 if (root.TryGetProperty("Value", out var valProp))
                     value = valProp.ToString();
 
-                var ok = retStatus == 1 ||
-                         string.Equals(strStatus, "Ok", StringComparison.OrdinalIgnoreCase);
+                var providerAccepted = retStatus == 1 ||
+                    string.Equals(strStatus, "Ok", StringComparison.OrdinalIgnoreCase);
 
-                return new MelliPayamakSendResult(ok, value, Limit(raw, 500));
+                // On the shared line, short numbers in Value are provider error codes, not receipt IDs.
+                var hasReceiptId = value?.Length >= 15 &&
+                    ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _);
+                var ok = providerAccepted && (!isPattern || hasReceiptId);
+                return new MelliPayamakSendResult(ok, ok || !isPattern ? value : null, Limit(raw, 500));
             }
             catch (JsonException)
             {

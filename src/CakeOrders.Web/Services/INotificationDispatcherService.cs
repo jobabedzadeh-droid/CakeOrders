@@ -21,5 +21,6 @@ public interface INotificationDispatcherService
     Task<MelliPayamakSendResult> SendTestSmsAsync(
         string toPhone,
         string message,
+        MelliPayamakPattern? pattern = null,
         CancellationToken cancellationToken = default);
 }

@@ -5,6 +5,8 @@ public sealed record MelliPayamakSendResult(
     string? MessageId,
     string RawResponse);
 
+public sealed record MelliPayamakPattern(int BodyId, IReadOnlyList<string> Values);
+
 public interface IMelliPayamakClient
 {
     Task<MelliPayamakSendResult> SendAsync(
@@ -13,5 +15,11 @@ public interface IMelliPayamakClient
         string from,
         string to,
         string text,
+        CancellationToken cancellationToken = default);
+    Task<MelliPayamakSendResult> SendPatternAsync(
+        string username,
+        string password,
+        string to,
+        MelliPayamakPattern pattern,
         CancellationToken cancellationToken = default);
 }

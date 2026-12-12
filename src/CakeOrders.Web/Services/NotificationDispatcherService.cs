@@ -52,7 +52,10 @@ public sealed class NotificationDispatcherService(
             var printSettings = await GetOrCreatePrintSettingsAsync(cancellationToken);
             var text = RenderTemplate(smsSettings.OrderCreatedTemplate, order, printSettings, string.Empty);
 
-            await TrySendCustomerSmsAsync(smsSettings, order, "ثبت سفارش", text, null, cancellationToken);
+            await TrySendCustomerSmsAsync(smsSettings, order, "ثبت سفارش", text,
+                BuildPattern(smsSettings.OrderCreatedPatternId, smsSettings.OrderCreatedPatternVariables,
+                    order, printSettings, string.Empty),
+                cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -73,10 +76,12 @@ public sealed class NotificationDispatcherService(
                 return;
 
             var printSettings = await GetOrCreatePrintSettingsAsync(cancellationToken);
-            var text = RenderTemplate(smsSettings.DepositPaidTemplate, order, printSettings, string.Empty)
-                .Replace("{PaidNowAmount}", depositJustPaid.ToString("N0"), StringComparison.OrdinalIgnoreCase);
+            var text = RenderTemplate(smsSettings.DepositPaidTemplate, order, printSettings, string.Empty, depositJustPaid);
 
-            await TrySendCustomerSmsAsync(smsSettings, order, "پرداخت بیعانه", text, null, cancellationToken);
+            await TrySendCustomerSmsAsync(smsSettings, order, "پرداخت بیعانه", text,
+                BuildPattern(smsSettings.DepositPaidPatternId, smsSettings.DepositPaidPatternVariables,
+                    order, printSettings, string.Empty, depositJustPaid),
+                cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -98,7 +103,10 @@ public sealed class NotificationDispatcherService(
             if (smsSettings.SendOnReadyForDelivery)
             {
                 var text = RenderTemplate(smsSettings.ReadyForDeliveryTemplate, order, printSettings, string.Empty);
-                await TrySendCustomerSmsAsync(smsSettings, order, "آماده تحویل", text, null, cancellationToken);
+                await TrySendCustomerSmsAsync(smsSettings, order, "آماده تحویل", text,
+                    BuildPattern(smsSettings.ReadyForDeliveryPatternId, smsSettings.ReadyForDeliveryPatternVariables,
+                        order, printSettings, string.Empty),
+                    cancellationToken);
             }
 
             // Also send in-app notification to OrderCreator and OrderManagers
@@ -138,7 +146,10 @@ public sealed class NotificationDispatcherService(
             var printSettings = await GetOrCreatePrintSettingsAsync(cancellationToken);
             var text = RenderTemplate(smsSettings.DeliveredTemplate, order, printSettings, string.Empty);
 
-            await TrySendCustomerSmsAsync(smsSettings, order, "تحویل سفارش", text, null, cancellationToken);
+            await TrySendCustomerSmsAsync(smsSettings, order, "تحویل سفارش", text,
+                BuildPattern(smsSettings.DeliveredPatternId, smsSettings.DeliveredPatternVariables,
+                    order, printSettings, string.Empty),
+                cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -160,7 +171,10 @@ public sealed class NotificationDispatcherService(
             if (smsSettings.SendOnCancelled)
             {
                 var text = RenderTemplate(smsSettings.CancelledTemplate, order, printSettings, string.Empty);
-                await TrySendCustomerSmsAsync(smsSettings, order, "لغو سفارش", text, null, cancellationToken);
+                await TrySendCustomerSmsAsync(smsSettings, order, "لغو سفارش", text,
+                    BuildPattern(smsSettings.CancelledPatternId, smsSettings.CancelledPatternVariables,
+                        order, printSettings, string.Empty),
+                    cancellationToken);
             }
 
             var userIds = new HashSet<string>(StringComparer.Ordinal);
@@ -301,6 +315,7 @@ public sealed class NotificationDispatcherService(
 
         if (rule.SendSms && smsTargets.Count > 0)
         {
+            var pattern = BuildPattern(rule.SmsPatternId, rule.SmsPatternVariables, order, printSettings, workshopNames);
             foreach (var (phone, label) in smsTargets)
             {
                 await ExecuteSmsSendAndLogAsync(
@@ -311,7 +326,8 @@ public sealed class NotificationDispatcherService(
                     message,
                     order.Id,
                     rule.Id,
-                    cancellationToken);
+                    cancellationToken,
+                    pattern);
             }
         }
     }
@@ -319,40 +335,15 @@ public sealed class NotificationDispatcherService(
     public async Task<MelliPayamakSendResult> SendTestSmsAsync(
         string toPhone,
         string message,
+        MelliPayamakPattern? pattern = null,
         CancellationToken cancellationToken = default)
     {
         if (!CustomerPhoneNormalizer.TryNormalize(toPhone, out var normalized))
             return new MelliPayamakSendResult(false, null, "شماره موبایل مقصد معتبر نیست.");
 
         var smsSettings = await GetOrCreateSmsSettingsAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(smsSettings.Username) ||
-            string.IsNullOrWhiteSpace(smsSettings.Password) ||
-            string.IsNullOrWhiteSpace(smsSettings.FromNumber))
-        {
-            return new MelliPayamakSendResult(false, null, "نام کاربری، رمز عبور و شماره فرستنده ملی‌پیامک را وارد کنید.");
-        }
-
-        var result = await melliPayamak.SendAsync(
-            smsSettings.Username,
-            smsSettings.Password,
-            smsSettings.FromNumber,
-            normalized,
-            message,
-            cancellationToken);
-
-        db.SmsLogs.Add(new SmsLog
-        {
-            EventType = "ارسال آزمایشی",
-            RecipientPhone = normalized,
-            RecipientLabel = "تست تنظیمات",
-            MessageBody = Limit(message, 2000),
-            Succeeded = result.Succeeded,
-            ProviderResponse = Limit(result.RawResponse, 1000),
-            CreatedAtUtc = DateTime.UtcNow
-        });
-        await db.SaveChangesAsync(cancellationToken);
-
-        return result;
+        return await ExecuteSmsSendAndLogAsync(smsSettings, normalized, "تست تنظیمات", "ارسال آزمایشی",
+            message, null, null, cancellationToken, pattern, isTest: true);
     }
 
     private async Task<Order?> LoadOrderForNotificationAsync(long orderId, CancellationToken cancellationToken) =>
@@ -389,7 +380,7 @@ public sealed class NotificationDispatcherService(
         Order order,
         string eventType,
         string message,
-        long? ruleId,
+        MelliPayamakPattern? pattern,
         CancellationToken cancellationToken)
     {
         var rawPhone = !string.IsNullOrWhiteSpace(order.CustomerPhone)
@@ -406,11 +397,12 @@ public sealed class NotificationDispatcherService(
             eventType,
             message,
             order.Id,
-            ruleId,
-            cancellationToken);
+            null,
+            cancellationToken,
+            pattern);
     }
 
-    private async Task ExecuteSmsSendAndLogAsync(
+    private async Task<MelliPayamakSendResult> ExecuteSmsSendAndLogAsync(
         SmsSettings smsSettings,
         string normalizedPhone,
         string? recipientLabel,
@@ -418,18 +410,25 @@ public sealed class NotificationDispatcherService(
         string message,
         long? orderId,
         long? ruleId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        MelliPayamakPattern? pattern = null,
+        bool isTest = false)
     {
         MelliPayamakSendResult result;
-        if (!smsSettings.IsEnabled)
+        if (!isTest && !smsSettings.IsEnabled)
         {
             result = new MelliPayamakSendResult(false, null, "ارسال پیامک در تنظیمات ملی‌پیامک غیرفعال است.");
         }
         else if (string.IsNullOrWhiteSpace(smsSettings.Username) ||
                  string.IsNullOrWhiteSpace(smsSettings.Password) ||
-                 string.IsNullOrWhiteSpace(smsSettings.FromNumber))
+                 (pattern is null && string.IsNullOrWhiteSpace(smsSettings.FromNumber)))
         {
             result = new MelliPayamakSendResult(false, null, "اطلاعات احراز هویت یا شماره خط ملی‌پیامک تکمیل نشده است.");
+        }
+        else if (pattern is not null)
+        {
+            result = await melliPayamak.SendPatternAsync(
+                smsSettings.Username, smsSettings.Password, normalizedPhone, pattern, cancellationToken);
         }
         else
         {
@@ -449,13 +448,16 @@ public sealed class NotificationDispatcherService(
             EventType = Limit(eventType, 100),
             RecipientPhone = Limit(normalizedPhone, 30),
             RecipientLabel = recipientLabel is null ? null : Limit(recipientLabel, 150),
-            MessageBody = Limit(message, 2000),
+            MessageBody = Limit(pattern is null
+                ? message
+                : $"پترن {pattern.BodyId} — {string.Join(" | ", pattern.Values)}", 2000),
             Succeeded = result.Succeeded,
             ProviderResponse = Limit(result.RawResponse, 1000),
             CreatedAtUtc = DateTime.UtcNow
         });
 
         await db.SaveChangesAsync(cancellationToken);
+        return result;
     }
 
     private async Task CreateInAppNotificationsAsync(
@@ -483,36 +485,19 @@ public sealed class NotificationDispatcherService(
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    private static MelliPayamakPattern? BuildPattern(
+        int? bodyId, string? variables, Order order, PrintSettings printSettings, string workshopNames,
+        decimal? paidNowAmount = null) =>
+        bodyId is int id
+            ? new MelliPayamakPattern(id, OrderNotificationTemplate.SplitPatternVariables(variables)
+                .Select(name => RenderTemplate($"{{{name}}}", order, printSettings, workshopNames, paidNowAmount))
+                .ToArray())
+            : null;
+
     private static string RenderTemplate(
-        string template,
-        Order order,
-        PrintSettings printSettings,
-        string workshopNames)
-    {
-        var localDelivery = order.DeliveryAt.Kind == DateTimeKind.Utc
-            ? order.DeliveryAt.ToLocalTime()
-            : order.DeliveryAt;
-
-        var branchTitle = order.ProductionBranch is not null
-            ? $"{printSettings.StoreTitle} (شعبه {order.ProductionBranch.Name})"
-            : printSettings.StoreTitle;
-
-        return template
-            .Replace("{OrderNumber}", order.OrderNumber, StringComparison.OrdinalIgnoreCase)
-            .Replace("{CustomerName}", string.IsNullOrWhiteSpace(order.CustomerName) ? "مشتری گرامی" : order.CustomerName.Trim(), StringComparison.OrdinalIgnoreCase)
-            .Replace("{CustomerPhone}", order.CustomerPhone ?? string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Replace("{OrderKind}", order.Kind == OrderKind.BirthdayCake ? "کیک تولد" : "شیرینی", StringComparison.OrdinalIgnoreCase)
-            .Replace("{DeliveryDate}", PersianDateTime.FormatDate(localDelivery), StringComparison.OrdinalIgnoreCase)
-            .Replace("{DeliveryTime}", PersianDateTime.ToPersianDigits(localDelivery.ToString("HH:mm")), StringComparison.OrdinalIgnoreCase)
-            .Replace("{TotalAmount}", order.FinalAmount.ToString("N0"), StringComparison.OrdinalIgnoreCase)
-            .Replace("{DepositAmount}", order.DepositAmount.ToString("N0"), StringComparison.OrdinalIgnoreCase)
-            .Replace("{PaidAmount}", order.PaidAmount.ToString("N0"), StringComparison.OrdinalIgnoreCase)
-            .Replace("{RemainingAmount}", order.RemainingAmount.ToString("N0"), StringComparison.OrdinalIgnoreCase)
-            .Replace("{BranchName}", order.ProductionBranch?.Name ?? string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Replace("{StoreTitle}", branchTitle, StringComparison.OrdinalIgnoreCase)
-            .Replace("{WorkshopNames}", string.IsNullOrWhiteSpace(workshopNames) ? "نامشخص" : workshopNames, StringComparison.OrdinalIgnoreCase)
-            .Replace("{CancellationReason}", order.CancellationReason ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-    }
+        string template, Order order, PrintSettings printSettings, string workshopNames,
+        decimal? paidNowAmount = null) =>
+        OrderNotificationTemplate.Render(template, order, printSettings, workshopNames, paidNowAmount);
 
     private static string Limit(string? value, int maxLen) =>
         string.IsNullOrEmpty(value)
