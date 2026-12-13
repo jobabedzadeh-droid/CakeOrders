@@ -26,7 +26,7 @@
 
 <section class="form-panel no-print">
     <form method="get" asp-action="Index">
-        <div class="form-grid">
+        <div class="orders-search-row list-search-row">
             <div class="form-field">
                 <label for="fromDateDisplay">از تاریخ ثبت (شمسی)</label>
                 <input type="text"
@@ -36,7 +36,6 @@
                        autocomplete="off" />
                 <input type="hidden" id="fromDate" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" />
             </div>
-
             <div class="form-field">
                 <label for="toDateDisplay">تا تاریخ ثبت (شمسی)</label>
                 <input type="text"
@@ -46,14 +45,17 @@
                        autocomplete="off" />
                 <input type="hidden" id="toDate" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" />
             </div>
-
+            <button type="submit" class="btn btn-primary">جست‌وجو</button>
+        </div>
+        <details class="orders-filter-options">
+            <summary><icon name="filter" size="sm" />فیلترهای بیشتر<icon name="chevron-down" size="xs" /></summary>
+            <div class="form-grid">
             <div class="form-field">
                 <label for="branchId">شعبه تولید</label>
                 <select id="branchId" name="branchId" asp-items="Model.Branches">
                     <option value="">همه شعب</option>
                 </select>
             </div>
-
             <div class="form-field">
                 <label for="kind">نوع سفارش</label>
                 <select id="kind" name="kind">
@@ -62,7 +64,6 @@
                     <option value="@((int)OrderKind.Sweets)" selected="@(Model.Kind == OrderKind.Sweets)">شیرینی</option>
                 </select>
             </div>
-
             <div class="form-field">
                 <label for="status">وضعیت</label>
                 <select id="status" name="status">
@@ -73,18 +74,15 @@
                     }
                 </select>
             </div>
-
             <div class="form-field">
                 <label for="createdByUserId">ثبت‌کننده (کارشناس)</label>
                 <select id="createdByUserId" name="createdByUserId" asp-items="Model.Operators">
                     <option value="">همه کاربران</option>
                 </select>
             </div>
-        </div>
-        <div class="form-actions">
-            <button type="submit" class="btn btn-primary">نمایش گزارش</button>
-            <a asp-action="Index" class="btn btn-light">بازنشانی فیلتر</a>
-        </div>
+            </div>
+            <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">اعمال فیلترها</button><a asp-action="Index" class="btn btn-light btn-sm">پاک‌کردن فیلترها</a></div>
+        </details>
     </form>
 </section>
 

@@ -149,7 +149,17 @@
                             <td>@ReceiptStatusText(receipt.Status)</td>
                             <td>@(receipt.RemoteReceiptId ?? "—")</td>
                             <td>@(receipt.RemoteReceiptNumber ?? "—")</td>
-                            <td>@(receipt.LastError ?? "—")</td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(receipt.LastError))
+                                {
+                                    <button type="button" class="btn btn-light btn-sm receipt-error-button"
+                                            aria-haspopup="dialog" data-receipt-error="@receipt.LastError">مشاهدهٔ خطا</button>
+                                }
+                                else
+                                {
+                                    <span>—</span>
+                                }
+                            </td>
                             @if (User.IsInRole("Admin"))
                             {
                                 <td>

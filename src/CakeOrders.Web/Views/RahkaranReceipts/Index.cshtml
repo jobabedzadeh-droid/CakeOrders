@@ -41,7 +41,7 @@
     else
     {
         <div class="table-scroll">
-            <table>
+            <table data-list-filter>
                 <thead>
                     <tr>
                         <th>شناسه</th>
@@ -79,24 +79,23 @@
                             <td>@(item.Source == RahkaranReceiptSource.Cash ? "نقدی" : "کارت‌خوان")</td>
                             <td>@item.Amount.ToString("N0")</td>
                             <td>
-                                @switch (item.Status)
-                                {
-                                    case RahkaranReceiptSyncStatus.Pending:
-                                        <span class="badge bg-warning">در انتظار ارسال</span>
-                                        break;
-                                    case RahkaranReceiptSyncStatus.Processing:
-                                        <span class="badge bg-info">در حال پردازش</span>
-                                        break;
-                                    case RahkaranReceiptSyncStatus.Succeeded:
-                                        <span class="badge bg-success">ثبت‌شده</span>
-                                        break;
-                                    case RahkaranReceiptSyncStatus.NeedsReview:
-                                        <span class="badge bg-danger">نیازمند بررسی</span>
-                                        break;
+                                @{
+                                    var (label, tone) = item.Status switch
+                                    {
+                                        RahkaranReceiptSyncStatus.Pending => ("در انتظار ارسال", "bg-warning"),
+                                        RahkaranReceiptSyncStatus.Processing => ("در حال پردازش", "bg-info"),
+                                        RahkaranReceiptSyncStatus.Succeeded => ("ثبت‌شده", "bg-success"),
+                                        _ => ("نیازمند بررسی", "bg-danger"),
+                                    };
                                 }
                                 @if (!string.IsNullOrWhiteSpace(item.LastError))
                                 {
-                                    <small class="text-danger">@item.LastError</small>
+                                    <button type="button" class="badge @tone receipt-error-button" aria-haspopup="dialog"
+                                            data-receipt-error="@item.LastError">@label <icon name="chevron-down" size="xs" /></button>
+                                }
+                                else
+                                {
+                                    <span class="badge @tone">@label</span>
                                 }
                             </td>
                             <td dir="ltr">@(string.IsNullOrWhiteSpace(item.RemoteReceiptNumber) ? "—" : item.RemoteReceiptNumber)</td>

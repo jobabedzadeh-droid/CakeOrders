@@ -74,7 +74,7 @@
 
 <section class="form-panel order-filter-panel">
     <form method="get" asp-action="Index">
-        <div class="form-grid">
+        <div class="orders-search-row list-search-row">
             <div class="form-field">
                 <label for="customerSearch">جست‌وجو</label>
                 <input type="text"
@@ -83,7 +83,11 @@
                        value="@Model.Search"
                        placeholder="نام، نام خانوادگی، موبایل، شناسه راهکاران یا کد تفصیلی" />
             </div>
-
+            <button type="submit" class="btn btn-primary">جست‌وجو</button>
+        </div>
+        <details class="orders-filter-options">
+            <summary><icon name="filter" size="sm" />فیلترهای بیشتر<icon name="chevron-down" size="xs" /></summary>
+            <div class="form-grid">
             <div class="form-field">
                 <label for="customerSyncStatus">وضعیت اتصال و فعالیت</label>
                 <select id="customerSyncStatus" name="syncStatus">
@@ -94,16 +98,13 @@
                     <option value="inactive" selected="@(Model.SyncStatus == "inactive")">غیرفعال</option>
                 </select>
             </div>
-        </div>
-
-        <div class="form-actions">
-            <button type="submit" class="btn btn-primary">جست‌وجو و فیلتر</button>
-            <a class="btn btn-light" asp-action="Index">پاک کردن فیلترها</a>
+            </div>
+            <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">اعمال فیلترها</button><a asp-action="Index" class="btn btn-light btn-sm">پاک‌کردن فیلترها</a></div>
             @if (isAdmin)
             {
-                <a class="btn btn-light" asp-controller="RahkaranSettings" asp-action="Index">تنظیمات راهکاران</a>
+                <a class="btn btn-light btn-sm" asp-controller="RahkaranSettings" asp-action="Index">تنظیمات راهکاران</a>
             }
-        </div>
+        </details>
     </form>
 </section>
 

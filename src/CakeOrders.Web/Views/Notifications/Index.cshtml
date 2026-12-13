@@ -38,7 +38,7 @@
 }
 else
 {
-    <div class="data-card">
+    <div class="data-card" data-notification-filter>
         @foreach (var item in Model.Notifications)
         {
             <article class="notification-item @(item.ReadAtUtc is null ? "notification-unread" : "")">

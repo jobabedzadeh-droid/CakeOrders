@@ -154,7 +154,43 @@
 
     <form method="get" asp-action="@currentAction" class="dashboard-filter-form">
         <input type="hidden" name="deliveryDate" id="recentFilterDeliveryDate" value="@Model.DeliverySchedule.IsoDate" />
-        <div class="form-grid">
+        <div class="orders-search-row list-search-row">
+            <div class="form-field">
+                <label for="recentCustomer">مشتری</label>
+                <input type="text"
+                       id="recentCustomer"
+                       name="customer"
+                       value="@Model.Customer"
+                       placeholder="نام، موبایل یا شماره سفارش" />
+            </div>
+            <div class="form-field">
+                <label for="recentStatus">وضعیت</label>
+                <select id="recentStatus" name="status">
+                    <option value="">همه وضعیت‌ها</option>
+                    @foreach (var item in Enum.GetValues<OrderStatus>())
+                    {
+                        <option value="@((int)item)" selected="@(Model.StatusFilter == item)">
+                            @(item switch
+                            {
+                                OrderStatus.PendingReview => "در انتظار بررسی",
+                                OrderStatus.Confirmed => "تأیید شده",
+                                OrderStatus.SentToWorkshop => "ارسال‌شده به کارگاه",
+                                OrderStatus.Rejected => "رد شده",
+                                OrderStatus.InProduction => "در حال تولید",
+                                OrderStatus.ReadyForDelivery => "آماده تحویل",
+                                OrderStatus.Delivered => "تحویل شده",
+                                OrderStatus.Cancelled => "لغو شده",
+                                _ => "نامشخص"
+                            })
+                        </option>
+                    }
+                </select>
+            </div>
+            <button type="submit" class="btn btn-primary">جست‌وجو</button>
+        </div>
+        <details class="orders-filter-options">
+            <summary><icon name="filter" size="sm" />فیلترهای بیشتر<icon name="chevron-down" size="xs" /></summary>
+            <div class="form-grid">
             <div class="form-field">
                 <label for="createdDateDisplay">تاریخ ثبت (شمسی)</label>
                 <input type="text"
@@ -164,14 +200,6 @@
                        placeholder="انتخاب تاریخ ثبت"
                        autocomplete="off" />
                 <input type="hidden" id="createdDate" name="createdDate" value="@Model.CreatedDate?.ToString("yyyy-MM-dd")" />
-            </div>
-            <div class="form-field">
-                <label for="recentCustomer">مشتری</label>
-                <input type="text"
-                       id="recentCustomer"
-                       name="customer"
-                       value="@Model.Customer"
-                       placeholder="نام، موبایل یا شماره سفارش" />
             </div>
             <div class="form-field">
                 <label for="recentCakeType">نوع کیک</label>
@@ -203,36 +231,9 @@
                        step="1000"
                        placeholder="مبلغ دقیق سفارش" />
             </div>
-            <div class="form-field">
-                <label for="recentStatus">وضعیت</label>
-                <select id="recentStatus" name="status">
-                    <option value="">همه وضعیت‌ها</option>
-                    @foreach (var item in Enum.GetValues<OrderStatus>())
-                    {
-                        <option value="@((int)item)" selected="@(Model.StatusFilter == item)">
-                            @(item switch
-                            {
-                                OrderStatus.PendingReview => "در انتظار بررسی",
-                                OrderStatus.Confirmed => "تأیید شده",
-                                OrderStatus.SentToWorkshop => "ارسال‌شده به کارگاه",
-                                OrderStatus.Rejected => "رد شده",
-                                OrderStatus.InProduction => "در حال تولید",
-                                OrderStatus.ReadyForDelivery => "آماده تحویل",
-                                OrderStatus.Delivered => "تحویل شده",
-                                OrderStatus.Cancelled => "لغو شده",
-                                _ => "نامشخص"
-                            })
-                        </option>
-                    }
-                </select>
             </div>
-        </div>
-        <div class="form-actions dashboard-filter-actions">
-            <button type="submit" class="btn btn-primary btn-sm">اعمال فیلتر</button>
-            <a asp-action="@currentAction"
-               asp-route-deliveryDate="@Model.DeliverySchedule.IsoDate"
-               class="btn btn-light btn-sm">پاک‌کردن فیلترها</a>
-        </div>
+            <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">اعمال فیلترها</button><a asp-action="@currentAction" asp-route-deliveryDate="@Model.DeliverySchedule.IsoDate" class="btn btn-light btn-sm">پاک‌کردن فیلترها</a></div>
+        </details>
     </form>
 
     @if (Model.RecentOrders.Count == 0)
