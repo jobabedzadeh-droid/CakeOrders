@@ -468,7 +468,7 @@ a { color: var(--primary-dark); text-underline-offset: .22em; }
 .order-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: -6px 16px; }
 .order-detail-actions form { margin: 0; }
 .order-detail-overview .detail-grid { gap: 10px; }
-.order-detail-overview .detail-grid > div { background: var(--surface-quiet); border: 1px solid var(--line); border-radius: 9px; }
+.order-detail-overview .detail-grid > div { background: var(--surface-quiet); border: 1px solid var(--line); border-radius: 9px; padding: 10px 13px; }
 .order-detail-overview .detail-grid b { overflow-wrap: anywhere; }
 
 /* Authentication */
