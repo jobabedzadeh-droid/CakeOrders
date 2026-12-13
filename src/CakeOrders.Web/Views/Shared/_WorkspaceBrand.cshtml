@@ -1,4 +1,17 @@
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
+@{
+    var logo = HostEnvironment.WebRootFileProvider.GetFileInfo("uploads/branding/workspace-logo.png");
+}
 <a class="workspace-brand" asp-controller="Home" asp-action="Index">
-    <span class="workspace-brand-mark"><icon name="cake" /></span>
+    <span class="workspace-brand-mark">
+        @if (logo.Exists)
+        {
+            <img src="@Url.Content("~/uploads/branding/workspace-logo.png")?v=@logo.LastModified.ToUnixTimeMilliseconds()" alt="" />
+        }
+        else
+        {
+            <icon name="cake" />
+        }
+    </span>
     <span><strong dir="ltr">CakeOrders</strong><small>مدیریت سفارش‌های قنادی</small></span>
 </a>

@@ -123,7 +123,7 @@
         <h2>رسیدهای مالی راهکاران</h2>
         <p class="text-muted">هر پرداخت موفق ارسال‌شده به خزانه‌داری یا سفارش خرده‌فروشی راهکاران، یک رکورد پیگیری مستقل دارد.</p>
         <div class="table-responsive">
-            <table class="table">
+            <table data-list-page class="table">
                 <thead>
                     <tr>
                         <th>نوع</th>
@@ -273,7 +273,7 @@
         @if (Model.Items.Any())
         {
             <div class="table-responsive">
-                <table class="table">
+                <table data-list-page class="table">
                     <thead>
                         <tr>
                             <th>محصول</th>
@@ -415,7 +415,7 @@
     @if (Model.StatusHistory.Any())
     {
         <div class="table-responsive">
-            <table class="table">
+            <table data-list-page class="table">
                 <thead>
                     <tr>
                         <th>وضعیت قبلی</th>
@@ -469,7 +469,7 @@
     @if (cashPayments.Any())
     {
         <div class="table-responsive">
-            <table class="table">
+            <table data-list-page class="table">
                 <thead>
                     <tr>
                         <th>تاریخ و زمان</th>
@@ -511,7 +511,7 @@
     <section class="form-panel">
         <h3>سوابق پرداخت کارت‌خوان</h3>
         <div class="table-responsive">
-            <table class="table">
+            <table data-list-page class="table">
                 <thead>
                     <tr>
                         <th>تاریخ ثبت</th>
@@ -557,7 +557,7 @@
     @if (orderChangeLogs.Any())
     {
         <div class="table-responsive">
-            <table class="table">
+            <table data-list-page class="table">
                 <thead>
                     <tr>
                         <th>تاریخ و ساعت</th>

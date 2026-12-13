@@ -224,7 +224,13 @@
                        asp-route-page="@(Model.Page - 1)">قبلی</a>
                 }
 
-                <span>صفحه @Model.Page از @Model.TotalPages (@Model.TotalCount مورد)</span>
+                @for (var p = Math.Max(1, Model.Page - 2); p <= Math.Min(Model.TotalPages, Model.Page + 2); p++)
+                {
+                    <a asp-action="Index"
+                       asp-route-search="@Model.Search"
+                       asp-route-syncStatus="@Model.SyncStatus"
+                       asp-route-page="@p" aria-current="@(p == Model.Page ? "page" : null)">@p</a>
+                }
 
                 @if (Model.Page < Model.TotalPages)
                 {

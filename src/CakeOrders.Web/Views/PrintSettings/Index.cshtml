@@ -76,6 +76,24 @@
     </form>
 </section>
 
+<section class="form-panel">
+    <h2>لوگوی منو</h2>
+    @if (TempData["MenuLogoError"] is string logoError)
+    {
+        <div class="alert-danger" role="alert">@logoError</div>
+    }
+    <form asp-action="MenuLogo" method="post" enctype="multipart/form-data">
+        <div class="form-field">
+            <label for="menu-logo">تصویر منو (PNG، حداکثر ۲ مگابایت)</label>
+            <input id="menu-logo" name="logo" type="file" accept="image/png" />
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">ذخیرهٔ لوگوی منو</button>
+            <button type="submit" name="reset" value="true" class="btn btn-light">بازگردانی آیکون پیش‌فرض</button>
+        </div>
+    </form>
+</section>
+
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
 }

@@ -339,7 +339,7 @@
                                asp-route-categoryId="@categoryId"
                                asp-route-isActive="@isActive"
                                asp-route-pageSize="@pageSize"
-                               asp-route-page="@(p)">
+                               asp-route-page="@(p)" aria-current="@(p == page ? "page" : null)">
                                 @(p)
                             </a>
                         </li>

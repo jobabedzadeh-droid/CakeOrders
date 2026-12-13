@@ -95,6 +95,54 @@ public sealed class PrintSettingsController(
         return RedirectToAction(nameof(Index));
     }
 
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [RequestSizeLimit(3 * 1024 * 1024)]
+    public async Task<IActionResult> MenuLogo(IFormFile? logo, bool reset, CancellationToken cancellationToken)
+    {
+        var folder = Path.Combine(environment.WebRootPath, "uploads", "branding");
+        var target = Path.Combine(folder, "workspace-logo.png");
+        if (reset)
+        {
+            if (System.IO.File.Exists(target)) System.IO.File.Delete(target);
+            return RedirectToAction(nameof(Index));
+        }
+
+        if (logo is null || logo.Length is < 8 or > MaxLogoBytes)
+        {
+            TempData["MenuLogoError"] = "یک تصویر PNG حداکثر ۲ مگابایتی انتخاب کنید.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        await using var input = logo.OpenReadStream();
+        var header = new byte[8];
+        await input.ReadExactlyAsync(header, cancellationToken);
+        if (!IsSupportedImage(header, header.Length, ".png"))
+        {
+            TempData["MenuLogoError"] = "فایل انتخاب‌شده PNG معتبر نیست.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        Directory.CreateDirectory(folder);
+        var temporary = Path.Combine(folder, $"workspace-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await using (var output = System.IO.File.Create(temporary))
+            {
+                await output.WriteAsync(header, cancellationToken);
+                await input.CopyToAsync(output, cancellationToken);
+            }
+            System.IO.File.Move(temporary, target, overwrite: true);
+        }
+        finally
+        {
+            System.IO.File.Delete(temporary);
+        }
+
+        TempData["Success"] = "لوگوی منو ذخیره شد.";
+        return RedirectToAction(nameof(Index));
+    }
+
     private void DeleteOldLogo(string? logoPath)
     {
         if (string.IsNullOrWhiteSpace(logoPath))

@@ -282,9 +282,18 @@
                     </a>
                 }
 
-                <span>
-                    صفحه @Model.Page از @Model.TotalPages
-                </span>
+                @for (var p = Math.Max(1, Model.Page - 2); p <= Math.Min(Model.TotalPages, Model.Page + 2); p++)
+                {
+                    <a asp-action="Index"
+                       asp-route-search="@Model.Search"
+                       asp-route-status="@Model.Status"
+                       asp-route-channel="@Model.Channel"
+                       asp-route-kind="@Model.Kind"
+                       asp-route-deliveryFrom="@Model.DeliveryFrom?.ToString("yyyy-MM-dd")"
+                       asp-route-deliveryTo="@Model.DeliveryTo?.ToString("yyyy-MM-dd")"
+                       asp-route-pageSize="@Model.PageSize"
+                       asp-route-page="@p" aria-current="@(p == Model.Page ? "page" : null)">@p</a>
+                }
 
                 @if (Model.Page < Model.TotalPages)
                 {
