@@ -30,7 +30,7 @@
     <section class="table-panel">
         <div class="empty-state">
             <h2>هنوز پرداختی ثبت نشده است</h2>
-            <p>پرداخت‌های نقدی و درخواست‌های کارت‌خوان این سفارش پس از ثبت در این قسمت نمایش داده می‌شوند.</p>
+            <p>پرداخت‌های ثبت‌شده دستی و درخواست‌های کارت‌خوان این سفارش پس از ثبت در این قسمت نمایش داده می‌شوند.</p>
         </div>
     </section>
 }
@@ -41,7 +41,7 @@ else
         <section class="table-panel">
             <div class="page-heading">
                 <div>
-                    <h2>پرداخت‌های نقدی ثبت‌شده</h2>
+                    <h2>پرداخت‌های ثبت‌شده دستی</h2>
                     <p>تعداد: @Model.CashPayments.Count</p>
                 </div>
             </div>
@@ -51,6 +51,7 @@ else
                         <tr>
                             <th>تاریخ و زمان</th>
                             <th>نوع دریافت</th>
+                            <th>روش</th>
                             <th>مبلغ (ریال)</th>
                             <th>ثبت‌کننده</th>
                             <th>شماره رسید</th>
@@ -63,6 +64,7 @@ else
                             <tr>
                                 <td>@PersianDateTime.Format(cash.ReceivedAtUtc)</td>
                                 <td>@(cash.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
+                                <td>@(cash.Method switch { ManualPaymentMethod.MobilePos => "کارت‌خوان سیار", ManualPaymentMethod.CardTransfer => "کارت‌به‌کارت", _ => "نقد" })</td>
                                 <td>@cash.Amount.ToString("N0")</td>
                                 <td>@(Model.CashReceiverNames.TryGetValue(cash.ReceivedByUserId, out var receiverName) ? receiverName : "نامشخص")</td>
                                 <td dir="ltr">@(cash.ReceiptReference ?? "—")</td>

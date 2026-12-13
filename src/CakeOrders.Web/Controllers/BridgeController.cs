@@ -435,7 +435,7 @@ public sealed class BridgeController(
             appliedToOrder = payment.Status == PaymentTransactionStatus.Succeeded,
             message = payment.Status switch
             {
-                PaymentTransactionStatus.Succeeded => payment.Purpose == PaymentPurpose.Deposit ? "بیعانه با موفقیت تأیید و به سفارش اضافه شد." : "تسویه با موفقیت تأیید شد.",
+                PaymentTransactionStatus.Succeeded => payment.Purpose == PaymentPurpose.Deposit ? "بیعانه با موفقیت تأیید و به سفارش اضافه شد." : "پرداخت مانده با موفقیت تأیید و به سفارش اضافه شد.",
                 PaymentTransactionStatus.Failed => "پایانه پرداخت را ناموفق اعلام کرد.",
                 PaymentTransactionStatus.Cancelled => "تراکنش توسط کاربر کارت‌خوان لغو شد؛ امکان ثبت درخواست پرداخت جدید وجود دارد.",
                 PaymentTransactionStatus.Unknown => "نتیجه پرداخت نامشخص است؛ پیش از تلاش مجدد باید بررسی شود.",

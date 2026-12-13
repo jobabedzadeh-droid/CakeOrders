@@ -529,6 +529,9 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Property<long>("OrderId")
                         .HasColumnType("bigint");
 
+                    b.Property<int>("Method")
+                        .HasColumnType("int");
+
                     b.Property<int>("Purpose")
                         .HasColumnType("int");
 

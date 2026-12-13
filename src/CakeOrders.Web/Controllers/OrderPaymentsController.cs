@@ -24,11 +24,21 @@ public sealed class OrderPaymentsController(
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ReceiveCash(long orderId, decimal amount, PaymentPurpose purpose,
-        string idempotencyKey, string? notes, string? receiptReference, CancellationToken cancellationToken)
+        string idempotencyKey, string? notes, string? receiptReference, ManualPaymentMethod method, CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken)) return Forbid();
         if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 100)
             return BadRequest("کلید ثبت دریافت وجه معتبر نیست.");
+
+        if (!ModelState.IsValid || !Enum.IsDefined(method) || !Enum.IsDefined(purpose))
+            return BadRequest("اطلاعات دریافت وجه معتبر نیست.");
+
+        receiptReference = string.IsNullOrWhiteSpace(receiptReference) ? null : receiptReference.Trim();
+        notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+        if (receiptReference?.Length > 100 || notes?.Length > 1000)
+            return BadRequest("شماره پیگیری یا توضیحات بیش از حد طولانی است.");
+        if (method != ManualPaymentMethod.Cash && receiptReference is null)
+            return BadRequest("شماره پیگیری کارت‌خوان سیار یا کارت‌به‌کارت الزامی است.");
 
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var order = await db.Orders.FromSqlInterpolated(
@@ -40,7 +50,9 @@ public sealed class OrderPaymentsController(
             .FirstOrDefaultAsync(x => x.IdempotencyKey == idempotencyKey, cancellationToken);
         if (existing is not null)
         {
-            if (existing.OrderId != orderId) return Conflict("کلید ثبت برای سفارش دیگری استفاده شده است.");
+            if (existing.OrderId != orderId || existing.Amount != amount || existing.Purpose != purpose ||
+                existing.Method != method || existing.ReceiptReference != receiptReference || existing.Notes != notes)
+                return Conflict("این فرم قبلاً برای دریافت دیگری استفاده شده است. صفحهٔ سفارش را دوباره باز کنید.");
             await transaction.CommitAsync(cancellationToken);
             TempData["Success"] = "این دریافت وجه قبلاً ثبت شده است.";
             return RedirectToAction("Details", "Orders", new { id = orderId });
@@ -48,8 +60,9 @@ public sealed class OrderPaymentsController(
 
         if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount <= 0)
             return BadRequest("برای سفارش لغوشده یا ردشده، یا سفارشی که مانده ندارد، امکان دریافت وجه وجود ندارد.");
-        if (!Enum.IsDefined(typeof(PaymentPurpose), purpose))
-            return BadRequest("نوع دریافت وجه معتبر نیست.");
+        if (method != ManualPaymentMethod.Cash && await db.OrderCashPayments.AnyAsync(x =>
+                x.OrderId == orderId && x.Method == method && x.ReceiptReference == receiptReference, cancellationToken))
+            return Conflict("پرداختی با همین روش و شماره پیگیری برای این سفارش ثبت شده است.");
 
         var unresolved = await db.PaymentTransactions.AnyAsync(x => x.OrderId == orderId &&
             (x.Status == PaymentTransactionStatus.Created || x.Status == PaymentTransactionStatus.Processing ||
@@ -68,7 +81,7 @@ public sealed class OrderPaymentsController(
         if (amount <= 0 || amount > limit)
             return BadRequest("مبلغ باید بیشتر از صفر و حداکثر برابر مانده مجاز باشد.");
         if (decimal.Truncate(amount) != amount)
-            return BadRequest("مبلغ نقدی باید عدد صحیح و برحسب ریال باشد.");
+            return BadRequest("مبلغ پرداخت باید عدد صحیح و برحسب ریال باشد.");
 
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(userId)) return Forbid();
@@ -76,10 +89,10 @@ public sealed class OrderPaymentsController(
 
         var cashPayment = new OrderCashPayment
         {
-            OrderId = orderId, Amount = amount, Purpose = purpose,
+            OrderId = orderId, Amount = amount, Purpose = purpose, Method = method,
             ReceivedByUserId = userId, ReceivedAtUtc = now,
-            Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
-            ReceiptReference = string.IsNullOrWhiteSpace(receiptReference) ? null : receiptReference.Trim(),
+            Notes = notes,
+            ReceiptReference = receiptReference,
             IdempotencyKey = idempotencyKey
         };
         db.OrderCashPayments.Add(cashPayment);
@@ -93,7 +106,7 @@ public sealed class OrderPaymentsController(
         // In Retail mode, deposits are sent inside saveSalesOrder.
         // Settlements only queue a FIN Treasury receipt when FIN settings and customer DLCode are configured.
         var shouldQueueFinReceipt = !rahkaranOptions.Value.UseRetailSalesOrderApi;
-        if (!shouldQueueFinReceipt && purpose == PaymentPurpose.Settlement)
+        if (method == ManualPaymentMethod.Cash && !shouldQueueFinReceipt && purpose == PaymentPurpose.Settlement)
         {
             var finConfigured = await db.RahkaranIntegrationSettings
                 .AsNoTracking()
@@ -117,7 +130,7 @@ public sealed class OrderPaymentsController(
             }
         }
 
-        if (shouldQueueFinReceipt)
+        if (method == ManualPaymentMethod.Cash && shouldQueueFinReceipt)
         {
             db.RahkaranReceiptOutbox.Add(new RahkaranReceiptOutbox
             {
@@ -147,7 +160,7 @@ public sealed class OrderPaymentsController(
             await notificationDispatcher.NotifyDepositPaidAsync(order.Id, amount, cancellationToken);
         if (order.Status == OrderStatus.Delivered)
             await notificationDispatcher.NotifyOrderDeliveredAsync(order.Id, cancellationToken);
-        TempData["Success"] = "دریافت نقدی با موفقیت ثبت شد.";
+        TempData["Success"] = "دریافت وجه با موفقیت ثبت شد.";
         return RedirectToAction("Details", "Orders", new { id = orderId });
     }
 
@@ -185,7 +198,7 @@ public sealed class OrderPaymentsController(
             OrderNumber = order.OrderNumber,
             RemainingAmount = order.RemainingAmount,
             Purpose = defaultPurpose,
-            Amount = defaultPurpose == PaymentPurpose.Deposit ? depositRemaining : order.RemainingAmount,
+            Amount = defaultPurpose == PaymentPurpose.Deposit ? Math.Min(depositRemaining, order.RemainingAmount) : order.RemainingAmount,
             CashRegisterId = registers[0].Value is string value && long.TryParse(value, out var id) ? id : 0,
             CashRegisters = registers
         };
@@ -260,21 +273,14 @@ public sealed class OrderPaymentsController(
         if (model.Purpose == PaymentPurpose.Settlement && depositRemaining > 0)
             ModelState.AddModelError(nameof(model.Purpose), "تا زمان پرداخت کامل بیعانه، امکان تسویه سفارش وجود ندارد.");
 
-        var amount = model.Purpose == PaymentPurpose.Settlement
-            ? order.RemainingAmount
-            : model.Amount;
+        var amount = model.Amount;
 
         if (model.Purpose == PaymentPurpose.Deposit && depositRemaining <= 0)
             ModelState.AddModelError(nameof(model.Purpose), "بیعانه درخواستی قبلاً به‌طور کامل پرداخت شده است.");
 
         var purposeLimit = model.Purpose == PaymentPurpose.Deposit
-            ? depositRemaining
+            ? Math.Min(depositRemaining, order.RemainingAmount)
             : order.RemainingAmount;
-
-        // For full settlement, the server determines the exact remaining balance.
-        // The posted amount is ignored.
-        if (model.Purpose == PaymentPurpose.Settlement)
-            ModelState.Remove(nameof(model.Amount));
 
         if (amount <= 0 || amount > purposeLimit)
             ModelState.AddModelError(nameof(model.Amount), "مبلغ پرداخت باید بیشتر از صفر و حداکثر برابر مانده مجاز این نوع پرداخت باشد.");

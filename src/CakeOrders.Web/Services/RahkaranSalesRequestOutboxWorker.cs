@@ -90,7 +90,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             else
             {
                 candidate = await db.RahkaranSalesRequestOutbox
-                    .FromSqlRaw(@"SELECT TOP (1) o.*
+                    .FromSqlInterpolated($@"SELECT TOP (1) o.*
                                   FROM [RahkaranSalesRequestOutbox] o WITH (UPDLOCK, READPAST, ROWLOCK)
                                   INNER JOIN [Orders] ord ON ord.[Id] = o.[OrderId]
                                   WHERE o.[Status] = 1
@@ -99,34 +99,44 @@ public sealed class RahkaranSalesRequestOutboxWorker(
                                         ord.[RequestedDepositAmount] <= 0
                                         OR (
                                             ord.[DepositAmount] >= ord.[RequestedDepositAmount]
-                                            AND EXISTS (
-                                                SELECT 1
-                                                FROM [RahkaranReceiptOutbox] r
-                                                LEFT JOIN [OrderCashPayments] cp
-                                                    ON cp.[Id] = r.[OrderCashPaymentId]
-                                                LEFT JOIN [PaymentTransactions] pt
-                                                    ON pt.[Id] = r.[PaymentTransactionId]
-                                                WHERE r.[OrderId] = ord.[Id]
-                                                  AND (
-                                                      (r.[OrderCashPaymentId] IS NOT NULL AND cp.[Purpose] = 1)
-                                                      OR
-                                                      (r.[PaymentTransactionId] IS NOT NULL AND pt.[Purpose] = 1)
-                                                  )
-                                            )
-                                            AND NOT EXISTS (
-                                                SELECT 1
-                                                FROM [RahkaranReceiptOutbox] r
-                                                LEFT JOIN [OrderCashPayments] cp
-                                                    ON cp.[Id] = r.[OrderCashPaymentId]
-                                                LEFT JOIN [PaymentTransactions] pt
-                                                    ON pt.[Id] = r.[PaymentTransactionId]
-                                                WHERE r.[OrderId] = ord.[Id]
-                                                  AND (
-                                                      (r.[OrderCashPaymentId] IS NOT NULL AND cp.[Purpose] = 1)
-                                                      OR
-                                                      (r.[PaymentTransactionId] IS NOT NULL AND pt.[Purpose] = 1)
-                                                  )
-                                                  AND r.[Status] <> 3
+                                            AND (
+                                                EXISTS (
+                                                    SELECT 1 FROM [OrderCashPayments] manual
+                                                    WHERE manual.[OrderId] = ord.[Id]
+                                                        AND manual.[Purpose] = {(int)PaymentPurpose.Deposit}
+                                                        AND manual.[Method] <> {(int)ManualPaymentMethod.Cash}
+                                                )
+                                                OR (
+                                                    EXISTS (
+                                                        SELECT 1
+                                                        FROM [RahkaranReceiptOutbox] r
+                                                        LEFT JOIN [OrderCashPayments] cp
+                                                            ON cp.[Id] = r.[OrderCashPaymentId]
+                                                        LEFT JOIN [PaymentTransactions] pt
+                                                            ON pt.[Id] = r.[PaymentTransactionId]
+                                                        WHERE r.[OrderId] = ord.[Id]
+                                                          AND (
+                                                              (r.[OrderCashPaymentId] IS NOT NULL AND cp.[Purpose] = 1)
+                                                              OR
+                                                              (r.[PaymentTransactionId] IS NOT NULL AND pt.[Purpose] = 1)
+                                                          )
+                                                    )
+                                                    AND NOT EXISTS (
+                                                        SELECT 1
+                                                        FROM [RahkaranReceiptOutbox] r
+                                                        LEFT JOIN [OrderCashPayments] cp
+                                                            ON cp.[Id] = r.[OrderCashPaymentId]
+                                                        LEFT JOIN [PaymentTransactions] pt
+                                                            ON pt.[Id] = r.[PaymentTransactionId]
+                                                        WHERE r.[OrderId] = ord.[Id]
+                                                          AND (
+                                                              (r.[OrderCashPaymentId] IS NOT NULL AND cp.[Purpose] = 1)
+                                                              OR
+                                                              (r.[PaymentTransactionId] IS NOT NULL AND pt.[Purpose] = 1)
+                                                          )
+                                                          AND r.[Status] <> 3
+                                                    )
+                                                )
                                             )
                                         )
                                     )
@@ -172,6 +182,14 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             var order = entry.Order;
             if (order.Status is OrderStatus.PendingReview or OrderStatus.Cancelled or OrderStatus.Rejected)
                 throw new InvalidOperationException("درخواست فروش فقط برای سفارش تأییدشده یا ارسال‌شده به کارگاه مجاز است.");
+
+            if (await db.OrderCashPayments.AsNoTracking().AnyAsync(x =>
+                    x.OrderId == order.Id && x.Purpose == PaymentPurpose.Deposit &&
+                    x.Method != ManualPaymentMethod.Cash, ct))
+            {
+                throw new InvalidOperationException(
+                    "این سفارش بیعانهٔ کارت‌خوان سیار یا کارت‌به‌کارت دارد. وضعیت فروش و رسیدهای آن را در راهکاران بررسی و دستی تکمیل کنید.");
+            }
 
             var settings = await db.RahkaranIntegrationSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct)
                 ?? throw new InvalidOperationException("تنظیمات اتصال راهکاران هنوز در سیستم ثبت نشده است.");
@@ -441,7 +459,8 @@ public sealed class RahkaranSalesRequestOutboxWorker(
 
         var cashDeposits = await db.OrderCashPayments
             .AsNoTracking()
-            .Where(x => x.OrderId == order.Id && x.Purpose == PaymentPurpose.Deposit && x.Amount > 0)
+            .Where(x => x.OrderId == order.Id && x.Purpose == PaymentPurpose.Deposit &&
+                        x.Method == ManualPaymentMethod.Cash && x.Amount > 0)
             .OrderBy(x => x.ReceivedAtUtc)
             .ToListAsync(ct);
 

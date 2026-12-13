@@ -3,8 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace CakeOrders.Domain.Entities;
 
 /// <summary>
-/// Records money physically received by an operator, independently of POS transactions.
-/// A cash receipt is only created after the operator confirms that the money was received.
+/// Records an operator-confirmed payment received outside the integrated POS workflow.
 /// </summary>
 public sealed class OrderCashPayment
 {
@@ -16,6 +15,8 @@ public sealed class OrderCashPayment
     public decimal Amount { get; set; }
 
     public PaymentPurpose Purpose { get; set; }
+
+    public ManualPaymentMethod Method { get; set; }
 
     [Required]
     [MaxLength(450)]

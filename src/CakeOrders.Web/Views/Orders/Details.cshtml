@@ -334,12 +334,20 @@
 @if (!isWorkshopMember && Model.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) && Model.RemainingAmount > 0)
 {
     <section class="form-panel">
-        <h3>ثبت دریافت نقدی</h3>
-        <p class="text-muted">ثبت این فرم به معنی تأیید دریافت واقعی وجه توسط اپراتور است.</p>
+        <h3>ثبت دریافت وجه</h3>
+        <p class="text-muted">برای پرداخت ترکیبی، مبلغ هر بخش را جداگانه ثبت کنید. دریافت با کارت‌خوان ثابت از مسیر درخواست کارت‌خوان انجام می‌شود.</p>
         <form asp-controller="OrderPayments" asp-action="ReceiveCash" method="post">
             @Html.AntiForgeryToken()
             <input type="hidden" name="orderId" value="@Model.Id" />
             <input type="hidden" name="idempotencyKey" value="@cashReceiptKey" />
+            <div class="form-group">
+                <label for="manualPaymentMethod">روش دریافت</label>
+                <select id="manualPaymentMethod" name="method" class="form-control" required>
+                    <option value="Cash">نقد</option>
+                    <option value="MobilePos">کارت‌خوان سیار</option>
+                    <option value="CardTransfer">کارت‌به‌کارت</option>
+                </select>
+            </div>
             <div class="form-group">
                 <label for="cashPurpose">نوع دریافت</label>
                 <select id="cashPurpose" name="purpose" class="form-control" required>
@@ -357,7 +365,7 @@
                 var defaultCashAmount = Model.RequestedDepositAmount > Model.DepositAmount
                     ? Math.Min(Model.RequestedDepositAmount - Model.DepositAmount, Model.RemainingAmount)
                     : Model.RemainingAmount;
-                var maxCashAmount = (long)Math.Floor(Model.RemainingAmount);
+                var maxCashAmount = (long)Math.Floor(defaultCashAmount);
                 var defaultCashInt = (long)Math.Floor(Math.Max(1m, defaultCashAmount));
             }
             <div class="form-group">
@@ -368,8 +376,9 @@
                        step="1" class="form-control" required />
             </div>
             <div class="form-group">
-                <label for="cashReceiptReference">شماره رسید (اختیاری)</label>
-                <input id="cashReceiptReference" name="receiptReference" maxlength="100" class="form-control" />
+                <label for="cashReceiptReference">شماره رسید یا پیگیری</label>
+                <input id="cashReceiptReference" name="receiptReference" maxlength="100" class="form-control" aria-describedby="paymentReferenceHelp" />
+                <small id="paymentReferenceHelp">برای کارت‌خوان سیار و کارت‌به‌کارت الزامی است. رسید این دو روش را در راهکاران دستی ثبت کنید.</small>
             </div>
             <div class="form-group">
                 <label for="cashNotes">توضیحات (اختیاری)</label>
@@ -377,7 +386,7 @@
             </div>
             <button type="submit" class="btn btn-primary"
                     onclick="return confirm('آیا دریافت واقعی این مبلغ را تأیید می‌کنید؟');">
-                تأیید دریافت وجه نقد
+                تأیید دریافت وجه
             </button>
         </form>
     </section>
@@ -465,7 +474,7 @@
         ?? new Dictionary<string, string>();
 }
 <section class="form-panel">
-    <h3>سوابق دریافت نقدی</h3>
+    <h3>سوابق پرداخت‌های ثبت‌شده دستی</h3>
     @if (cashPayments.Any())
     {
         <div class="table-responsive">
@@ -474,6 +483,7 @@
                     <tr>
                         <th>تاریخ و زمان</th>
                         <th>نوع دریافت</th>
+                        <th>روش</th>
                         <th>مبلغ (ریال)</th>
                         <th>ثبت‌کننده</th>
                         <th>شماره رسید</th>
@@ -486,6 +496,7 @@
                         <tr>
                             <td>@PersianDateTime.Format(cash.ReceivedAtUtc)</td>
                             <td>@(cash.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
+                            <td>@(cash.Method switch { ManualPaymentMethod.MobilePos => "کارت‌خوان سیار", ManualPaymentMethod.CardTransfer => "کارت‌به‌کارت", _ => "نقد" })</td>
                             <td>@cash.Amount.ToString("N0")</td>
                             <td>@(cashReceiverNames.TryGetValue(cash.ReceivedByUserId, out var receiverName) ? receiverName : "نامشخص")</td>
                             <td>@(cash.ReceiptReference ?? "—")</td>

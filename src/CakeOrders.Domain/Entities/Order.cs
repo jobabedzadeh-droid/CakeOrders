@@ -50,7 +50,7 @@ public sealed class Order
     public decimal FinalAmount { get; set; }
     // مبلغ بیعانه‌ای که هنگام ثبت سفارش درخواست می‌شود؛ پرداخت‌شده محسوب نمی‌شود.
     public decimal RequestedDepositAmount { get; set; }
-    // فقط مجموع بیعانه‌هایی که پرداخت موفق آن‌ها از کارت‌خوان تأیید شده است.
+    // مجموع بیعانه‌های تأییدشدهٔ سفارش از همهٔ روش‌های پرداخت.
     public decimal DepositAmount { get; set; }
     // مجموع تمام پرداخت‌های موفق سفارش، شامل بیعانه و تسویه.
     public decimal PaidAmount { get; set; }

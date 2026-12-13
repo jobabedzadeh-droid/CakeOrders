@@ -51,7 +51,7 @@
                 <label asp-for="Purpose">نوع پرداخت</label>
                 <select asp-for="Purpose" id="paymentPurpose">
                     <option value="@((int)PaymentPurpose.Deposit)">دریافت بیعانه</option>
-                    <option value="@((int)PaymentPurpose.Settlement)">تسویه کامل</option>
+                    <option value="@((int)PaymentPurpose.Settlement)">پرداخت مانده</option>
                 </select>
                 <span asp-validation-for="Purpose"></span>
             </div>
@@ -67,7 +67,7 @@
                        step="1"
                        required />
                 <span asp-validation-for="Amount"></span>
-                <small>مبلغ باید عدد صحیح و برحسب ریال باشد.</small>
+                <small>مبلغ را به ریال وارد کنید. برای پرداخت با چند کارت، بعد از مشخص شدن نتیجهٔ هر تراکنش، مبلغ کارت بعدی را ثبت کنید.</small>
             </div>
         </div>
 
@@ -85,29 +85,3 @@
         </div>
     </form>
 </section>
-
-@section Scripts {
-    <script>
-        (function () {
-            const purpose = document.getElementById('paymentPurpose');
-            const amount = document.getElementById('paymentAmount');
-            const remaining = Number('@Model.RemainingAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)');
-
-            function syncPaymentAmount() {
-                const isSettlement = purpose.value === '@((int)PaymentPurpose.Settlement)';
-                if (isSettlement) {
-                    MoneyInputs.setValue(amount, remaining);
-                    amount.readOnly = true;
-                } else {
-                    amount.readOnly = false;
-                    if (!amount.value || Number(MoneyInputs.getValue(amount)) > remaining) {
-                        MoneyInputs.setValue(amount, remaining);
-                    }
-                }
-            }
-
-            purpose.addEventListener('change', syncPaymentAmount);
-            syncPaymentAmount();
-        })();
-    </script>
-}
