@@ -12,7 +12,8 @@ namespace CakeOrders.Web.Services;
 public sealed class RahkaranSalesRequestOutboxWorker(
     IServiceScopeFactory scopeFactory,
     IOptions<RahkaranOptions> options,
-    ILogger<RahkaranSalesRequestOutboxWorker> logger) : BackgroundService
+    ILogger<RahkaranSalesRequestOutboxWorker> logger,
+    RahkaranDevelopmentLog developmentLog) : BackgroundService
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan StaleProcessingTimeout = TimeSpan.FromMinutes(10);
@@ -177,6 +178,12 @@ public sealed class RahkaranSalesRequestOutboxWorker(
 
         if (entry is null || entry.Status != RahkaranSalesRequestSyncStatus.Processing) return;
 
+        developmentLog.Write("sales.dispatch", entry.OrderId, entry.Id, new
+        {
+            entry.AttemptCount,
+            retail = _options.UseRetailSalesOrderApi
+        });
+
         try
         {
             var order = entry.Order;
@@ -324,6 +331,12 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         }
         catch (Exception ex)
         {
+            developmentLog.Write("sales.failed", entry.OrderId, entry.Id, new
+            {
+                errorType = ex.GetType().Name,
+                httpStatus = ex is HttpRequestException httpError ? (int?)httpError.StatusCode : null,
+                reason = RahkaranDevelopmentLog.ClassifyError(ex.Message)
+            });
             logger.LogWarning(ex, "Rahkaran sales request for CakeOrders outbox {OutboxId} requires review.", outboxId);
             entry.Status = RahkaranSalesRequestSyncStatus.NeedsReview;
             entry.CompletedAtUtc = DateTime.UtcNow;
@@ -419,7 +432,32 @@ public sealed class RahkaranSalesRequestOutboxWorker(
 
         // Once this POST starts, every non-success/ambiguous outcome is NeedsReview.
         // There is intentionally no automatic retry because the remote server may have created the document.
+        developmentLog.Write("retail.sales.request", order.Id, entry.Id, new
+        {
+            request.Document.CurrencyId,
+            request.Document.SettlementPolicyId,
+            order.FinalAmount,
+            order.RequestedDepositAmount,
+            order.DepositAmount,
+            item = new { order.RequestedWeightKg, order.PricePerKg, productId, unitId },
+            prePaymentPolicyId = policies.SingleOrDefault()?.PolicyId,
+            prePaymentPercent = policies.Count > 0 ? (decimal?)prePaymentPercent : null,
+            calculatedPrePayment = policies.SingleOrDefault()?.Price,
+            receiptTotal = receipts.Sum(receipt => receipt.Amount),
+            receipts = receipts.Select(receipt => new { receipt.Key, receipt.Amount }),
+            paymentCount = request.Payments.Count
+        });
+
         var result = await retailClient.SaveSalesOrderAsync(request, ct);
+        developmentLog.Write("retail.sales.response", order.Id, entry.Id, new
+        {
+            result.HttpStatusCode,
+            result.Succeeded,
+            result.Status,
+            result.NetPrice,
+            hasSalesOrderId = !string.IsNullOrWhiteSpace(result.SalesOrderId),
+            reason = RahkaranDevelopmentLog.ClassifyError(result.Error)
+        });
         if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SalesOrderId))
             throw new InvalidOperationException(result.Error ?? "پاسخ Retail API راهکاران مبهم است؛ ارسال مجدد خودکار ممنوع است.");
 
@@ -560,7 +598,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         return string.Join(" | ", parts);
     }
 
-    private static async Task DispatchLegacySaleRequestAsync(
+    private async Task DispatchLegacySaleRequestAsync(
         CakeOrdersDbContext db,
         RahkaranSalesRequestOutbox entry,
         Order order,
@@ -618,7 +656,11 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             ]
         };
 
+        developmentLog.Write("legacy.sales.request", order.Id, entry.Id,
+            new { order.FinalAmount, order.DepositAmount, order.RequestedDepositAmount });
         var result = await client.PlacePendingAsync(request, ct);
+        developmentLog.Write("legacy.sales.response", order.Id, entry.Id,
+            new { result.Succeeded, reason = RahkaranDevelopmentLog.ClassifyError(result.Error) });
         if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SalesRequestId))
             throw new InvalidOperationException(result.Error ?? "پاسخ راهکاران مبهم است؛ ارسال مجدد خودکار ممنوع است.");
 

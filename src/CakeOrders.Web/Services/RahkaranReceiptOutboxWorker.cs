@@ -20,7 +20,8 @@ public sealed record RahkaranReceiptRetryOutcome(
 public sealed class RahkaranReceiptOutboxWorker(
     IServiceScopeFactory scopeFactory,
     IOptions<RahkaranOptions> options,
-    ILogger<RahkaranReceiptOutboxWorker> logger) : BackgroundService
+    ILogger<RahkaranReceiptOutboxWorker> logger,
+    RahkaranDevelopmentLog developmentLog) : BackgroundService
 {
     private readonly RahkaranOptions _options = options.Value;
 
@@ -185,6 +186,13 @@ public sealed class RahkaranReceiptOutboxWorker(
 
         if (entry is null || entry.Status != RahkaranReceiptSyncStatus.Processing)
             return false;
+
+        developmentLog.Write("receipt.dispatch", entry.OrderId, entry.Id, new
+        {
+            entry.Amount,
+            purpose = entry.Purpose.ToString(),
+            source = entry.Source.ToString()
+        });
 
         try
         {
@@ -448,6 +456,12 @@ public sealed class RahkaranReceiptOutboxWorker(
                 throw new InvalidOperationException("روش دریافت وجه در صف راهکاران معتبر نیست.");
             }
 
+            developmentLog.Write("receipt.response", entry.OrderId, entry.Id, new
+            {
+                result.Succeeded,
+                hasReceiptId = result.ReceiptId is > 0,
+                reason = RahkaranDevelopmentLog.ClassifyError(result.Error)
+            });
             if (!result.Succeeded || result.ReceiptId is not > 0)
             {
                 var errMsg = result.Error ?? "پاسخ راهکاران برای ثبت رسید معتبر نبود؛ ارسال مجدد خودکار انجام نمی‌شود.";
@@ -482,6 +496,11 @@ public sealed class RahkaranReceiptOutboxWorker(
         }
         catch (Exception ex)
         {
+            developmentLog.Write("receipt.failed", entry.OrderId, entry.Id, new
+            {
+                errorType = ex.GetType().Name,
+                reason = RahkaranDevelopmentLog.ClassifyError(ex.Message)
+            });
             logger.LogWarning(ex, "Rahkaran receipt outbox {OutboxId} requires review.", outboxId);
             entry.Status = RahkaranReceiptSyncStatus.NeedsReview;
             entry.CompletedAtUtc = DateTime.UtcNow;

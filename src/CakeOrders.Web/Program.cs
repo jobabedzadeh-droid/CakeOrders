@@ -12,6 +12,7 @@ using Microsoft.Extensions.Options;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<CakeOrders.Web.Services.RahkaranDevelopmentLog>();
 builder.Services.AddScoped<CakeOrders.Web.Services.IUserPermissionService, CakeOrders.Web.Services.UserPermissionService>();
 builder.Services.AddScoped<CakeOrders.Web.Services.IUserNotificationService, CakeOrders.Web.Services.UserNotificationService>();
 builder.Services.AddScoped<CakeOrders.Web.Services.IOrderProductionRoutingService, CakeOrders.Web.Services.OrderProductionRoutingService>();
