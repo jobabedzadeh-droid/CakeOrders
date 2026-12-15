@@ -215,6 +215,13 @@
                     <input type="hidden" name="id" value="@Model.Id" />
                     <button type="submit" class="btn btn-secondary">بررسی اطلاعات تسویه از راهکاران</button>
                 </form>
+                <form asp-action="PreviewRahkaranInvoice" method="post" class="form-grid mt-3">
+                    <input type="hidden" name="id" value="@Model.Id" />
+                    <label>شناسه الگوی فاکتور <input name="invoicePatternId" type="number" min="1" required /></label>
+                    <label>نوع فاکتور <input name="invoiceType" type="number" min="1" required /></label>
+                    <label>نوع مبنای سفارش <input name="salesOrderReferenceType" type="number" min="0" required /></label>
+                    <button type="submit" class="btn btn-secondary">پیش‌نمایش فاکتور مبنادار</button>
+                </form>
             }
             @if (TempData["RahkaranSettlementCheck"] is string settlementCheck)
             {

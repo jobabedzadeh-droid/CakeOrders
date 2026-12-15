@@ -1977,6 +1977,104 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> PreviewRahkaranInvoice(
+        long id, long invoicePatternId, int invoiceType, int salesOrderReferenceType,
+        [FromServices] IRahkaranRetailSalesOrderClient client,
+        [FromServices] RahkaranDevelopmentLog developmentLog, CancellationToken cancellationToken)
+    {
+        if (!environment.IsDevelopment())
+            return NotFound();
+
+        var order = await db.Orders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (order is null)
+            return NotFound();
+
+        if (!rahkaranOptions.Value.Enabled || !rahkaranOptions.Value.UseRetailSalesOrderApi ||
+            !long.TryParse(order.RahkaranSalesRequestId, out var remoteId) || remoteId <= 0 ||
+            invoicePatternId <= 0 || invoiceType <= 0 || salesOrderReferenceType < 0 ||
+            !ModelState.IsValid)
+        {
+            TempData["Error"] = "شناسه فروش و مقادیر الگو، نوع فاکتور و نوع مبنا را بررسی کنید.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        try
+        {
+            var result = await client.ReadInvoiceBaseItemsAsync(cancellationToken);
+            if (!result.TryGetProperty("items", out var items) || items.ValueKind != System.Text.Json.JsonValueKind.Array)
+                throw new InvalidOperationException("راهکاران فهرست اقلام مبنای فاکتور را برنگرداند.");
+
+            var lines = items.EnumerateArray().Where(x => InvoiceNumber(x, "salesOrderId") == remoteId)
+                .Select(x => new
+                {
+                    referenceId = InvoiceNumber(x, "salesOrderItemId"),
+                    quantity = InvoiceNumber(x, "remainingQuantity"),
+                    productId = InvoiceNumber(x, "productId"),
+                    unitId = InvoiceNumber(x, "unitId"),
+                    inventoryId = InvoiceNumber(x, "inventoryId"),
+                    customerId = InvoiceNumber(x, "customerId"),
+                    currencyId = InvoiceNumber(x, "currencyId"),
+                    salesAreaId = InvoiceNumber(x, "salesAreaId"),
+                    fee = InvoiceNumber(x, "fee")
+                }).ToList();
+            var first = lines.FirstOrDefault();
+            if (first is null || lines.Any(x => x.referenceId is null or <= 0 || x.quantity is null or <= 0 ||
+                x.productId is null or <= 0 || x.unitId is null or <= 0 || x.fee is null or < 0 ||
+                x.customerId != first.customerId || x.currencyId != first.currencyId ||
+                x.salesAreaId != first.salesAreaId || x.inventoryId != first.inventoryId) ||
+                first.customerId is null or <= 0 || first.salesAreaId is null or <= 0 ||
+                first.inventoryId is null or <= 0 || first.currencyId is null or <= 0)
+                throw new InvalidOperationException("اقلام مانده با ارجاع‌های لازم برای همین سفارش در پاسخ راهکاران پیدا نشد.");
+
+            var document = new
+            {
+                id = 0, documentPatternId = invoicePatternId, documentType = invoiceType,
+                first.customerId, first.currencyId, first.salesAreaId, first.inventoryId,
+                items = lines.Select(x => new
+                {
+                    id = 0, x.referenceId, referenceType = salesOrderReferenceType,
+                    x.productId, x.unitId, x.quantity, x.inventoryId, x.fee, price = x.quantity * x.fee
+                }).ToArray()
+            };
+            var calculated = await client.PreviewInvoiceAsync(document, cancellationToken);
+            var net = InvoiceNumber(calculated, "netPrice");
+            developmentLog.Write("retail.invoice.preview", id, null, new
+            {
+                salesOrderId = remoteId, invoicePatternId, invoiceType, salesOrderReferenceType,
+                baseItems = document.items.Select(x => new { x.referenceId, x.productId, x.quantity }),
+                netPrice = net
+            });
+            TempData["RahkaranSettlementCheck"] =
+                $"پیش‌نمایش فاکتور سفارش {remoteId} | تعداد اقلام مبنا: {lines.Count} | خالص فاکتور: {net?.ToString("N0") ?? "اعلام نشد"} ریال";
+        }
+        catch (InvalidOperationException ex)
+        {
+            TempData["Error"] = ex.Message;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException ||
+            ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Rahkaran invoice preview failed for order {OrderId} ({ErrorType}).", id, ex.GetType().Name);
+            TempData["Error"] = "راهکاران پیش‌نمایش فاکتور مبنادار را برنگرداند.";
+        }
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    private static decimal? InvoiceNumber(System.Text.Json.JsonElement element, string name)
+    {
+        if (element.ValueKind != System.Text.Json.JsonValueKind.Object ||
+            !element.TryGetProperty(name, out var property))
+            return null;
+
+        return decimal.TryParse(property.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> CheckRahkaranSettlement(
         long id, [FromServices] IRahkaranRetailSalesOrderClient client, CancellationToken cancellationToken)
     {

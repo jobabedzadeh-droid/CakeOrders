@@ -44,6 +44,10 @@ public interface IRahkaranRetailSalesOrderClient
     Task<RahkaranRetailCustomerResult> SaveCustomerAsync(
         RahkaranRetailCustomerRequest request,
         CancellationToken cancellationToken);
+    Task<JsonElement> PreviewInvoiceAsync(object document, CancellationToken cancellationToken);
+
+    Task<JsonElement> ReadInvoiceBaseItemsAsync(CancellationToken cancellationToken);
+
     Task<RahkaranRetailSalesOrderProjectionResult> GetSalesOrderAsync(
         long salesOrderId,
         CancellationToken cancellationToken);
@@ -205,6 +209,35 @@ public sealed class RahkaranRetailSalesOrderClient(
             parsed?.Result?.Mobile,
             null,
             (int)response.StatusCode);
+    }
+
+    public Task<JsonElement> PreviewInvoiceAsync(object document, CancellationToken cancellationToken) =>
+        ReadInvoiceResultAsync("CalculateAmount", document, cancellationToken);
+
+    public Task<JsonElement> ReadInvoiceBaseItemsAsync(CancellationToken cancellationToken) =>
+        ReadInvoiceResultAsync("GetBaseSalesItemsOrders", new { argument = new { } }, cancellationToken);
+
+    private async Task<JsonElement> ReadInvoiceResultAsync(
+        string operation, object payload, CancellationToken cancellationToken)
+    {
+        await session.EnsureCashierSessionAsync(cancellationToken);
+        using var response = await httpClient.PostAsJsonAsync(
+            $"Retail/Api/RetailDocuments/InvoiceService.svc/{operation}", payload, JsonOptions, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        if (!string.IsNullOrWhiteSpace(RahkaranAuthenticationSession.ExtractHeaderErrorSummary(response.Headers)))
+            throw new InvalidOperationException("راهکاران درخواست پیش‌نمایش فاکتور را رد کرد.");
+
+        using var body = await response.Content.ReadFromJsonAsync<JsonDocument>(JsonOptions, cancellationToken);
+        if (body is null || !body.RootElement.TryGetProperty("result", out var result) ||
+            result.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("پاسخ پیش‌نمایش فاکتور ساختار مورد انتظار را ندارد.");
+
+        if (body.RootElement.TryGetProperty("metadata", out var metadata) &&
+            metadata.ValueKind == JsonValueKind.Object &&
+            metadata.TryGetProperty("isSuccessfull", out var succeeded) && succeeded.ValueKind == JsonValueKind.False)
+            throw new InvalidOperationException("راهکاران درخواست پیش‌نمایش فاکتور را رد کرد.");
+
+        return result.Clone();
     }
 
     public async Task<RahkaranRetailSalesOrderProjectionResult> GetSalesOrderAsync(
