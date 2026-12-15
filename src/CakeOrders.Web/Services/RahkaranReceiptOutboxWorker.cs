@@ -365,25 +365,6 @@ public sealed class RahkaranReceiptOutboxWorker(
             var paymentPurposeTitle = isSettlement ? "تسویه" : "بیعانه";
             var description = $"دریافت {paymentPurposeTitle} سفارش {order.OrderNumber} - {(entry.Source == RahkaranReceiptSource.Cash ? "نقدی" : "کارت‌خوان")}";
 
-            var englishDescription = $"{(isSettlement ? "Settlement" : "Deposit")} for order {order.OrderNumber}";
-            if (isSettlement)
-            {
-                var salesNumber = await db.RahkaranSalesRequestOutbox.AsNoTracking()
-                    .Where(x => x.OrderId == order.Id && x.Status == RahkaranSalesRequestSyncStatus.Succeeded)
-                    .Select(x => x.RemoteSalesRequestNumber)
-                    .FirstOrDefaultAsync(ct);
-                if (!string.IsNullOrWhiteSpace(salesNumber))
-                {
-                    description += $" | شماره فروش راهکاران: {salesNumber}";
-                    englishDescription += $" | Rahkaran sales no. {salesNumber}";
-                }
-                else if (!string.IsNullOrWhiteSpace(order.RahkaranSalesRequestId))
-                {
-                    description += $" | شناسه فروش راهکاران: {order.RahkaranSalesRequestId}";
-                    englishDescription += $" | Rahkaran sales ID {order.RahkaranSalesRequestId}";
-                }
-            }
-
             var cashOperationId = isSettlement
                 ? settings.SettlementCashAccountingOperationId
                 : settings.CashAccountingOperationId;
@@ -415,7 +396,7 @@ public sealed class RahkaranReceiptOutboxWorker(
                         CounterPartDLCode = customerCode,
                         Date = localDate,
                         Description = description,
-                        Description_En = $"{englishDescription} - Cash",
+                        Description_En = $"{(isSettlement ? "Settlement" : "Deposit")} for order {order.OrderNumber} - Cash",
                         IsApproved = true,
                         Number = documentNumber,
                         ReceiptCashMoneys =
@@ -427,7 +408,7 @@ public sealed class RahkaranReceiptOutboxWorker(
                                 CashFlowFactorID = cashFlowFactorId.Value,
                                 CounterPartDLCode = customerCode,
                                 Description = description,
-                                Description_En = englishDescription
+                                Description_En = $"{(isSettlement ? "Settlement" : "Deposit")} for order {order.OrderNumber}"
                             }
                         ]
                     }, ct);
@@ -450,7 +431,7 @@ public sealed class RahkaranReceiptOutboxWorker(
                         CounterPartDLCode = customerCode,
                         Date = localDate,
                         Description = description,
-                        Description_En = $"{englishDescription} - POS",
+                        Description_En = $"{(isSettlement ? "Settlement" : "Deposit")} for order {order.OrderNumber} - POS",
                         IsApproved = true,
                         Number = documentNumber,
                         ReceiptDeposits =
@@ -464,7 +445,7 @@ public sealed class RahkaranReceiptOutboxWorker(
                                 CounterPartDLCode = customerCode,
                                 Date = localDate,
                                 Description = description,
-                                Description_En = isSettlement ? englishDescription : $"Payment for order {order.OrderNumber}",
+                                Description_En = $"Payment for order {order.OrderNumber}",
                                 Number = documentNumber
                             }
                         ]
