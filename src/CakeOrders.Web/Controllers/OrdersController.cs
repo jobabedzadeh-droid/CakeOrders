@@ -1978,7 +1978,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     [ValidateAntiForgeryToken]
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> CalculateRahkaranSale(
-        long id, [FromServices] IRahkaranRetailSalesOrderClient client, CancellationToken cancellationToken)
+        long id, [FromServices] IRahkaranRetailSalesOrderClient client,
+        [FromServices] RahkaranDevelopmentLog developmentLog, CancellationToken cancellationToken)
     {
         var order = await db.Orders.AsNoTracking().Include(x => x.Customer)
             .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -2014,7 +2015,28 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         {
             var document = RahkaranSalesRequestOutboxWorker.BuildRetailDocument(
                 order, settings, options, customerId, productId, unitId);
+            developmentLog.Write("retail.calculate.request", id, null, new
+            {
+                order.FinalAmount,
+                order.DepositAmount,
+                document.CurrencyId,
+                document.SalesAreaId,
+                document.InventoryId,
+                document.SettlementPolicyId,
+                items = document.Items.Select(item => new { item.ProductId, item.UnitId, item.Quantity, item.Fee, item.Price }),
+                policies = document.Policies.Select(policy => new { policy.PolicyId, policy.Price })
+            });
             var result = await client.CalculateAmountAsync(document, cancellationToken);
+            developmentLog.Write("retail.calculate.response", id, null, new
+            {
+                result.HttpStatusCode,
+                result.Succeeded,
+                result.NetPrice,
+                result.CalculatedPrePayment,
+                result.CalculatedItems,
+                result.CalculatedPolicies,
+                reason = RahkaranDevelopmentLog.ClassifyError(result.Error)
+            });
             if (result.Succeeded && (result.NetPrice.HasValue || result.CalculatedPrePayment.HasValue))
             {
                 var net = result.NetPrice?.ToString("N0") ?? "اعلام نشد";
@@ -2030,6 +2052,11 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException ||
             ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            developmentLog.Write("retail.calculate.failed", id, null, new
+            {
+                errorType = ex.GetType().Name,
+                reason = RahkaranDevelopmentLog.ClassifyError(ex.Message)
+            });
             logger.LogWarning("Rahkaran calculation failed for order {OrderId} ({ErrorType}).", id, ex.GetType().Name);
             TempData["Error"] = "محاسبه انجام نشد. اتصال صندوق و نگاشت محصول و واحد را بررسی کنید.";
         }

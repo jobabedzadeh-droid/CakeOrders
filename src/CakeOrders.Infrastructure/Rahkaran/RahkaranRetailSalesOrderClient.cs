@@ -15,7 +15,14 @@ public sealed record RahkaranRetailSalesOrderResult(
     int HttpStatusCode)
 {
     public decimal? CalculatedPrePayment { get; init; }
+    public IReadOnlyList<RahkaranCalculatedItem> CalculatedItems { get; init; } = [];
+    public IReadOnlyList<RahkaranCalculatedPolicy> CalculatedPolicies { get; init; } = [];
 }
+
+public sealed record RahkaranCalculatedItem(decimal? ProductId, decimal? UnitId, decimal? Quantity,
+    decimal? Fee, decimal? Price, decimal? NetPrice, IReadOnlyList<RahkaranCalculatedPolicy> Policies);
+
+public sealed record RahkaranCalculatedPolicy(decimal? PolicyId, decimal? Price);
 
 public interface IRahkaranRetailSalesOrderClient
 {
@@ -247,6 +254,35 @@ public sealed class RahkaranRetailSalesOrderClient(
         return new RahkaranRetailSalesOrderProjectionResult(true, parsed.Result, null);
     }
 
+    private static IReadOnlyList<RahkaranCalculatedItem> DocumentItems(JsonElement items)
+    {
+        if (items.ValueKind != JsonValueKind.Array)
+            return [];
+
+        return items.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Object)
+            .Select(item => new RahkaranCalculatedItem(
+                Number(item, "productId"), Number(item, "unitId"), Number(item, "quantity"),
+                Number(item, "fee"), Number(item, "price"), Number(item, "netPrice"),
+                item.TryGetProperty("policies", out var policies) && policies.ValueKind == JsonValueKind.Array
+                    ? policies.EnumerateArray().Select(policy =>
+                        new RahkaranCalculatedPolicy(Number(policy, "policyId"), Number(policy, "price"))).ToArray()
+                    : []))
+            .ToArray();
+
+        static decimal? Number(JsonElement item, string name)
+        {
+            if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty(name, out var value))
+                return null;
+
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var number))
+                return number;
+
+            return value.ValueKind == JsonValueKind.String &&
+                decimal.TryParse(value.GetString(), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out number) ? number : null;
+        }
+    }
+
     private async Task<RahkaranRetailSalesOrderResult> ParseResponseAsync(
         HttpResponseMessage response,
         CancellationToken cancellationToken, bool calculation = false)
@@ -310,7 +346,12 @@ public sealed class RahkaranRetailSalesOrderClient(
                 string.Equals(policy.Type, "PrePayment", StringComparison.OrdinalIgnoreCase))?.Price;
             if (doc.NetPrice.HasValue || prePayment.HasValue)
                 return new RahkaranRetailSalesOrderResult(true, null, null, doc.Status, doc.NetPrice, null,
-                    (int)response.StatusCode) { CalculatedPrePayment = prePayment };
+                    (int)response.StatusCode)
+                {
+                    CalculatedPrePayment = prePayment,
+                    CalculatedPolicies = doc.Policies?.Select(p => new RahkaranCalculatedPolicy(p.PolicyId, p.Price)).ToArray() ?? [],
+                    CalculatedItems = DocumentItems(doc.Items)
+                };
         }
 
         if (doc is null || doc.Id <= 0)
@@ -514,10 +555,12 @@ internal sealed class RahkaranRetailDocumentResult
     [JsonPropertyName("status")] public int? Status { get; init; }
     [JsonPropertyName("netPrice")] public decimal? NetPrice { get; init; }
     [JsonPropertyName("policies")] public IReadOnlyList<RahkaranRetailCalculatedPolicy>? Policies { get; init; }
+    [JsonPropertyName("items")] public JsonElement Items { get; init; }
 }
 
 internal sealed class RahkaranRetailCalculatedPolicy
 {
+    [JsonPropertyName("policyId")] public decimal? PolicyId { get; init; }
     [JsonPropertyName("type")] public string? Type { get; init; }
     [JsonPropertyName("price")] public decimal? Price { get; init; }
 }

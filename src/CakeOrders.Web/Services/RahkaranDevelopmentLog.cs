@@ -9,7 +9,7 @@ public sealed class RahkaranDevelopmentLog(
     private readonly object _writeLock = new();
 
     // Callers pass only selected diagnostic fields. Keep provider bodies and credentials out of this log.
-    public void Write(string eventName, long orderId, long outboxId, object data)
+    public void Write(string eventName, long orderId, long? outboxId, object data)
     {
         if (!environment.IsDevelopment())
             return;
