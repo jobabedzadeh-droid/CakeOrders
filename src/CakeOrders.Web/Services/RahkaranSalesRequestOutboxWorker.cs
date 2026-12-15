@@ -357,78 +357,10 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         long? unitId,
         CancellationToken ct)
     {
-        var missing = new List<string>();
-        if (settings.SalesInventoryId is not > 0) missing.Add("انبار");
-        if (settings.SalesAreaId is not > 0) missing.Add("حوزه فروش");
-        if (settings.SalesCurrencyId is not > 0) missing.Add("ارز");
-        if (productId is not > 0) missing.Add("محصول متناظر نوع کیک");
-        if (unitId is not > 0) missing.Add("واحد کیلوگرم");
-        if (order.RequestedWeightKg <= 0 || order.PricePerKg < 0 || order.FinalAmount < 0)
-            missing.Add("مقادیر معتبر وزن/قیمت سفارش");
-        if (missing.Count > 0)
-            throw new InvalidOperationException("نگاشت یا داده‌های لازم Retail API تکمیل نیست: " + string.Join("، ", missing));
-
-        var inventoryId = settings.SalesInventoryId!.Value;
-        var salesAreaId = settings.SalesAreaId!.Value;
-        var currencyId = settings.SalesCurrencyId!.Value;
-
-        var prePaymentPercent = Math.Clamp(_options.RetailPrePaymentPercent, 0m, 100m);
-        var calculatedPrePayment = Math.Round(order.FinalAmount * prePaymentPercent / 100m, 0, MidpointRounding.AwayFromZero);
-
-        var policies = _options.RetailIncludePrePaymentPolicy
-            ? new List<RahkaranRetailPolicy>
-            {
-                RahkaranRetailPolicy.CreatePercentagePrePayment(
-                    _options.RetailPrePaymentPolicyId,
-                    _options.RetailPrePaymentConditionId,
-                    _options.RetailPrePaymentConditionRowId,
-                    currencyId,
-                    order.FinalAmount,
-                    prePaymentPercent,
-                    calculatedPrePayment)
-            }
-            : [];
-
+        var document = BuildRetailDocument(order, settings, _options, customerId, productId, unitId);
         var receipts = await BuildRetailReceiptsAsync(db, order, settings, ct);
-
-        var request = new RahkaranRetailSaveSalesOrderRequest
-        {
-            Document = new RahkaranRetailDocument
-            {
-                Id = 0,
-                InventoryId = inventoryId,
-                SalesAreaId = salesAreaId,
-                DocumentPatternId = _options.RetailDocumentPatternId,
-                DocumentType = _options.RetailDocumentType,
-                CustomerId = customerId,
-                Status = 1,
-                CurrencyId = currencyId,
-                Description = BuildRetailOrderDescription(order),
-                SettlementPolicyId = _options.RetailSettlementPolicyId,
-                Policies = policies,
-                Data = new RahkaranRetailDocumentData
-                {
-                    LoyaltyProgramId = _options.RetailLoyaltyProgramId,
-                    DiscountCards = []
-                },
-                Items =
-                [
-                    new RahkaranRetailDocumentItem
-                    {
-                        Id = 0,
-                        InventoryId = inventoryId,
-                        ProductId = productId!.Value,
-                        Quantity = order.RequestedWeightKg,
-                        UnitId = unitId!.Value,
-                        Fee = order.PricePerKg,
-                        Price = order.FinalAmount,
-                        Policies = []
-                    }
-                ]
-            },
-            Receipts = receipts,
-            Payments = []
-        };
+        var request = new RahkaranRetailSaveSalesOrderRequest { Document = document, Receipts = receipts };
+        var policy = document.Policies.SingleOrDefault();
 
         // Once this POST starts, every non-success/ambiguous outcome is NeedsReview.
         // There is intentionally no automatic retry because the remote server may have created the document.
@@ -440,9 +372,9 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             order.RequestedDepositAmount,
             order.DepositAmount,
             item = new { order.RequestedWeightKg, order.PricePerKg, productId, unitId },
-            prePaymentPolicyId = policies.SingleOrDefault()?.PolicyId,
-            prePaymentPercent = policies.Count > 0 ? (decimal?)prePaymentPercent : null,
-            calculatedPrePayment = policies.SingleOrDefault()?.Price,
+            prePaymentPolicyId = policy?.PolicyId,
+            prePaymentPercent = policy?.Inputs.FirstOrDefault()?.NumericValue?.Percentage,
+            calculatedPrePayment = policy?.Price,
             receiptTotal = receipts.Sum(receipt => receipt.Amount),
             receipts = receipts.Select(receipt => new { receipt.Key, receipt.Amount }),
             paymentCount = request.Payments.Count
@@ -485,6 +417,77 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         }
 
         await db.SaveChangesAsync(ct);
+    }
+
+    internal static RahkaranRetailDocument BuildRetailDocument(
+        Order order, RahkaranIntegrationSettings settings, RahkaranOptions options, long customerId,
+        long? productId, long? unitId)
+    {
+        var missing = new List<string>();
+        if (settings.SalesInventoryId is not > 0) missing.Add("انبار");
+        if (settings.SalesAreaId is not > 0) missing.Add("حوزه فروش");
+        if (settings.SalesCurrencyId is not > 0) missing.Add("ارز");
+        if (productId is not > 0) missing.Add("محصول متناظر نوع کیک");
+        if (unitId is not > 0) missing.Add("واحد کیلوگرم");
+        if (order.RequestedWeightKg <= 0 || order.PricePerKg < 0 || order.FinalAmount < 0)
+            missing.Add("مقادیر معتبر وزن/قیمت سفارش");
+        if (missing.Count > 0)
+            throw new InvalidOperationException("نگاشت یا داده‌های لازم Retail API تکمیل نیست: " + string.Join("، ", missing));
+
+        var inventoryId = settings.SalesInventoryId!.Value;
+        var salesAreaId = settings.SalesAreaId!.Value;
+        var currencyId = settings.SalesCurrencyId!.Value;
+
+        var prePaymentPercent = Math.Clamp(options.RetailPrePaymentPercent, 0m, 100m);
+        var calculatedPrePayment = Math.Round(order.FinalAmount * prePaymentPercent / 100m, 0, MidpointRounding.AwayFromZero);
+
+        var policies = options.RetailIncludePrePaymentPolicy
+            ? new List<RahkaranRetailPolicy>
+            {
+                RahkaranRetailPolicy.CreatePercentagePrePayment(
+                    options.RetailPrePaymentPolicyId,
+                    options.RetailPrePaymentConditionId,
+                    options.RetailPrePaymentConditionRowId,
+                    currencyId,
+                    order.FinalAmount,
+                    prePaymentPercent,
+                    calculatedPrePayment)
+            }
+            : [];
+
+        return new RahkaranRetailDocument
+        {
+            Id = 0,
+            InventoryId = inventoryId,
+            SalesAreaId = salesAreaId,
+            DocumentPatternId = options.RetailDocumentPatternId,
+            DocumentType = options.RetailDocumentType,
+            CustomerId = customerId,
+            Status = 1,
+            CurrencyId = currencyId,
+            Description = BuildRetailOrderDescription(order),
+            SettlementPolicyId = options.RetailSettlementPolicyId,
+            Policies = policies,
+            Data = new RahkaranRetailDocumentData
+        {
+                LoyaltyProgramId = options.RetailLoyaltyProgramId,
+                DiscountCards = []
+            },
+            Items =
+            [
+                new RahkaranRetailDocumentItem
+                {
+                    Id = 0,
+                    InventoryId = inventoryId,
+                    ProductId = productId!.Value,
+                    Quantity = order.RequestedWeightKg,
+                    UnitId = unitId!.Value,
+                    Fee = order.PricePerKg,
+                    Price = order.FinalAmount,
+                    Policies = []
+                }
+            ]
+        };
     }
 
     private async Task<List<RahkaranRetailReceipt>> BuildRetailReceiptsAsync(

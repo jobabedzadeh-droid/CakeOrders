@@ -12,7 +12,10 @@ public sealed record RahkaranRetailSalesOrderResult(
     int? Status,
     decimal? NetPrice,
     string? Error,
-    int HttpStatusCode);
+    int HttpStatusCode)
+{
+    public decimal? CalculatedPrePayment { get; init; }
+}
 
 public interface IRahkaranRetailSalesOrderClient
 {
@@ -63,7 +66,7 @@ public sealed class RahkaranRetailSalesOrderClient(
         await session.EnsureCashierSessionAsync(cancellationToken);
 
         using var response = await httpClient.PostAsJsonAsync(CalculateAmountEndpoint, document, JsonOptions, cancellationToken);
-        return await ParseResponseAsync(response, cancellationToken);
+        return await ParseResponseAsync(response, cancellationToken, calculation: true);
     }
 
     public async Task<RahkaranRetailSalesOrderResult> SaveSalesOrderAsync(
@@ -246,7 +249,7 @@ public sealed class RahkaranRetailSalesOrderClient(
 
     private async Task<RahkaranRetailSalesOrderResult> ParseResponseAsync(
         HttpResponseMessage response,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool calculation = false)
     {
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         var headerError = RahkaranAuthenticationSession.ExtractHeaderErrorSummary(response.Headers);
@@ -287,7 +290,8 @@ public sealed class RahkaranRetailSalesOrderClient(
                 (int)response.StatusCode);
         }
 
-        if (parsed?.Metadata?.IsSuccessfull == false)
+        if (parsed?.Metadata?.IsSuccessfull == false || (calculation &&
+            (!string.IsNullOrWhiteSpace(headerError) || !string.IsNullOrWhiteSpace(metadataError))))
         {
             return new RahkaranRetailSalesOrderResult(
                 false,
@@ -300,6 +304,15 @@ public sealed class RahkaranRetailSalesOrderClient(
         }
 
         var doc = parsed?.Result;
+        if (calculation && doc is not null)
+        {
+            var prePayment = doc.Policies?.FirstOrDefault(policy =>
+                string.Equals(policy.Type, "PrePayment", StringComparison.OrdinalIgnoreCase))?.Price;
+            if (doc.NetPrice.HasValue || prePayment.HasValue)
+                return new RahkaranRetailSalesOrderResult(true, null, null, doc.Status, doc.NetPrice, null,
+                    (int)response.StatusCode) { CalculatedPrePayment = prePayment };
+        }
+
         if (doc is null || doc.Id <= 0)
         {
             return new RahkaranRetailSalesOrderResult(
@@ -500,6 +513,13 @@ internal sealed class RahkaranRetailDocumentResult
     [JsonPropertyName("number")] public string? Number { get; init; }
     [JsonPropertyName("status")] public int? Status { get; init; }
     [JsonPropertyName("netPrice")] public decimal? NetPrice { get; init; }
+    [JsonPropertyName("policies")] public IReadOnlyList<RahkaranRetailCalculatedPolicy>? Policies { get; init; }
+}
+
+internal sealed class RahkaranRetailCalculatedPolicy
+{
+    [JsonPropertyName("type")] public string? Type { get; init; }
+    [JsonPropertyName("price")] public decimal? Price { get; init; }
 }
 
 public sealed record RahkaranRetailCustomerResult(

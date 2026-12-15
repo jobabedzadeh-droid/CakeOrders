@@ -1977,6 +1977,69 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> CalculateRahkaranSale(
+        long id, [FromServices] IRahkaranRetailSalesOrderClient client, CancellationToken cancellationToken)
+    {
+        var order = await db.Orders.AsNoTracking().Include(x => x.Customer)
+            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (order is null)
+            return NotFound();
+
+        var options = rahkaranOptions.Value;
+        var settings = await db.RahkaranIntegrationSettings.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == 1, cancellationToken);
+        var customer = order.Customer?.RahkaranCustomerId;
+        if (string.IsNullOrWhiteSpace(customer))
+            customer = order.RahkaranCustomerId;
+
+        if (!options.Enabled || !options.UseRetailSalesOrderApi || settings is null ||
+            order.Kind != OrderKind.BirthdayCake ||
+            !long.TryParse(customer, out var customerId) || customerId <= 0 ||
+            (!string.IsNullOrWhiteSpace(order.RahkaranCustomerId) &&
+             !string.Equals(customer, order.RahkaranCustomerId, StringComparison.Ordinal)))
+        {
+            TempData["Error"] = "برای محاسبه، اتصال فروش خرده‌فروشی، تنظیمات فروش و شناسهٔ معتبر و منطبق مشتری لازم است.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var (productId, unitId) = order.CakeType switch
+        {
+            CakeType.Cream => (settings.CreamCakeProductId, settings.CreamCakeUnitId),
+            CakeType.SemiFondant => (settings.SemiFondantCakeProductId, settings.SemiFondantCakeUnitId),
+            CakeType.FullFondant => (settings.FullFondantCakeProductId, settings.FullFondantCakeUnitId),
+            _ => (null, null)
+        };
+
+        try
+        {
+            var document = RahkaranSalesRequestOutboxWorker.BuildRetailDocument(
+                order, settings, options, customerId, productId, unitId);
+            var result = await client.CalculateAmountAsync(document, cancellationToken);
+            if (result.Succeeded && (result.NetPrice.HasValue || result.CalculatedPrePayment.HasValue))
+            {
+                var net = result.NetPrice?.ToString("N0") ?? "اعلام نشد";
+                var prePayment = result.CalculatedPrePayment?.ToString("N0") ?? "اعلام نشد";
+                TempData["RahkaranCalculation"] =
+                    $"مبلغ اپ: {order.FinalAmount:N0} | بیعانهٔ ثبت‌شده: {order.DepositAmount:N0} | مبلغ خالص راهکاران: {net} | پیش‌دریافت اعلام‌شده: {prePayment} (ریال)";
+            }
+            else
+            {
+                TempData["Error"] = $"راهکاران مبلغ محاسبه‌شده را برنگرداند (HTTP {result.HttpStatusCode}).";
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException ||
+            ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Rahkaran calculation failed for order {OrderId} ({ErrorType}).", id, ex.GetType().Name);
+            TempData["Error"] = "محاسبه انجام نشد. اتصال صندوق و نگاشت محصول و واحد را بررسی کنید.";
+        }
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> RetryRahkaranSync(
         long id,
         string? rahkaranCustomerId,
