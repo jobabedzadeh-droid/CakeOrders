@@ -21,24 +21,60 @@ public sealed class OrderPaymentsController(
     IOptions<RahkaranOptions> rahkaranOptions,
     INotificationDispatcherService notificationDispatcher) : Controller
 {
+    [HttpGet]
+    public async Task<IActionResult> Checkout(long orderId, ManualPaymentMethod? method, bool split,
+        CancellationToken cancellationToken)
+    {
+        if (await IsWorkshopMemberAsync(cancellationToken)) return Forbid();
+
+        var order = await db.Orders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == orderId, cancellationToken);
+        if (order is null) return NotFound();
+        if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount <= 0)
+            return RedirectToAction("Details", "Orders", new { id = orderId });
+
+        var openPaymentId = await db.PaymentTransactions.AsNoTracking()
+            .Where(x => x.OrderId == orderId &&
+                (x.Status == PaymentTransactionStatus.Created || x.Status == PaymentTransactionStatus.Processing ||
+                 x.Status == PaymentTransactionStatus.Unknown || x.Status == PaymentTransactionStatus.ReconciliationRequired))
+            .OrderByDescending(x => x.Id)
+            .Select(x => (long?)x.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        var depositRemaining = Math.Max(0, order.RequestedDepositAmount - order.DepositAmount);
+        return View(new OrderCheckoutViewModel(
+            order.Id, order.OrderNumber, order.PaidAmount, order.RemainingAmount,
+            depositRemaining > 0 ? PaymentPurpose.Deposit : PaymentPurpose.Settlement,
+            depositRemaining > 0 ? Math.Min(depositRemaining, order.RemainingAmount) : order.RemainingAmount,
+            method, split, openPaymentId));
+    }
+
+    private static bool PaymentStageComplete(Order order, PaymentPurpose purpose) =>
+        order.RemainingAmount <= 0 ||
+        (purpose == PaymentPurpose.Deposit && order.DepositAmount >= order.RequestedDepositAmount);
+
+    private RedirectToActionResult AfterPayment(Order order, PaymentPurpose purpose, bool split) =>
+        PaymentStageComplete(order, purpose)
+            ? RedirectToAction("Details", "Orders", new { id = order.Id })
+            : RedirectToAction(nameof(Checkout), new { orderId = order.Id, split });
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ReceiveCash(long orderId, decimal amount, PaymentPurpose purpose,
-        string idempotencyKey, string? notes, string? receiptReference, ManualPaymentMethod method, CancellationToken cancellationToken)
+        string idempotencyKey, string? notes, string? receiptReference, ManualPaymentMethod method, CancellationToken cancellationToken,
+        bool checkout = false, bool split = false)
     {
         if (await IsWorkshopMemberAsync(cancellationToken)) return Forbid();
         if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 100)
-            return BadRequest("کلید ثبت دریافت وجه معتبر نیست.");
+            return Reject("کلید ثبت دریافت وجه معتبر نیست.");
 
         if (!ModelState.IsValid || !Enum.IsDefined(method) || !Enum.IsDefined(purpose))
-            return BadRequest("اطلاعات دریافت وجه معتبر نیست.");
+            return Reject("اطلاعات دریافت وجه معتبر نیست.");
 
         receiptReference = string.IsNullOrWhiteSpace(receiptReference) ? null : receiptReference.Trim();
         notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
         if (receiptReference?.Length > 100 || notes?.Length > 1000)
-            return BadRequest("شماره پیگیری یا توضیحات بیش از حد طولانی است.");
+            return Reject("شماره پیگیری یا توضیحات بیش از حد طولانی است.");
         if (method != ManualPaymentMethod.Cash && receiptReference is null)
-            return BadRequest("شماره پیگیری کارت‌خوان سیار یا کارت‌به‌کارت الزامی است.");
+            return Reject("شماره پیگیری کارت‌خوان سیار یا کارت‌به‌کارت الزامی است.");
 
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var order = await db.Orders.FromSqlInterpolated(
@@ -52,36 +88,37 @@ public sealed class OrderPaymentsController(
         {
             if (existing.OrderId != orderId || existing.Amount != amount || existing.Purpose != purpose ||
                 existing.Method != method || existing.ReceiptReference != receiptReference || existing.Notes != notes)
-                return Conflict("این فرم قبلاً برای دریافت دیگری استفاده شده است. صفحهٔ سفارش را دوباره باز کنید.");
+                return Reject("این فرم قبلاً برای دریافت دیگری استفاده شده است. صفحهٔ سفارش را دوباره باز کنید.", conflict: true);
             await transaction.CommitAsync(cancellationToken);
             TempData["Success"] = "این دریافت وجه قبلاً ثبت شده است.";
-            return RedirectToAction("Details", "Orders", new { id = orderId });
+            return checkout ? AfterPayment(order, purpose, split)
+                : RedirectToAction("Details", "Orders", new { id = orderId });
         }
 
         if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount <= 0)
-            return BadRequest("برای سفارش لغوشده یا ردشده، یا سفارشی که مانده ندارد، امکان دریافت وجه وجود ندارد.");
+            return Reject("برای سفارش لغوشده یا ردشده، یا سفارشی که مانده ندارد، امکان دریافت وجه وجود ندارد.");
         if (method != ManualPaymentMethod.Cash && await db.OrderCashPayments.AnyAsync(x =>
                 x.OrderId == orderId && x.Method == method && x.ReceiptReference == receiptReference, cancellationToken))
-            return Conflict("پرداختی با همین روش و شماره پیگیری برای این سفارش ثبت شده است.");
+            return Reject("پرداختی با همین روش و شماره پیگیری برای این سفارش ثبت شده است.", conflict: true);
 
         var unresolved = await db.PaymentTransactions.AnyAsync(x => x.OrderId == orderId &&
             (x.Status == PaymentTransactionStatus.Created || x.Status == PaymentTransactionStatus.Processing ||
              x.Status == PaymentTransactionStatus.Unknown || x.Status == PaymentTransactionStatus.ReconciliationRequired),
             cancellationToken);
-        if (unresolved) return Conflict("تراکنش کارت‌خوان باز یا نامشخص وجود دارد؛ ابتدا آن را تعیین تکلیف کنید.");
+        if (unresolved) return Reject("تراکنش کارت‌خوان باز یا نامشخص وجود دارد؛ ابتدا آن را تعیین تکلیف کنید.", conflict: true);
 
         var depositRemaining = Math.Max(0, order.RequestedDepositAmount - order.DepositAmount);
         if (purpose == PaymentPurpose.Deposit && depositRemaining <= 0)
-            return BadRequest("بیعانه قبلاً کامل پرداخت شده است.");
+            return Reject("بیعانه قبلاً کامل پرداخت شده است.");
         if (purpose == PaymentPurpose.Settlement && depositRemaining > 0)
-            return BadRequest("تا پرداخت کامل بیعانه، تسویه مجاز نیست.");
+            return Reject("تا پرداخت کامل بیعانه، تسویه مجاز نیست.");
 
         var limit = purpose == PaymentPurpose.Deposit
             ? Math.Min(depositRemaining, order.RemainingAmount) : order.RemainingAmount;
         if (amount <= 0 || amount > limit)
-            return BadRequest("مبلغ باید بیشتر از صفر و حداکثر برابر مانده مجاز باشد.");
+            return Reject("مبلغ باید بیشتر از صفر و حداکثر برابر مانده مجاز باشد.");
         if (decimal.Truncate(amount) != amount)
-            return BadRequest("مبلغ پرداخت باید عدد صحیح و برحسب ریال باشد.");
+            return Reject("مبلغ پرداخت باید عدد صحیح و برحسب ریال باشد.");
 
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(userId)) return Forbid();
@@ -161,11 +198,21 @@ public sealed class OrderPaymentsController(
         if (order.Status == OrderStatus.Delivered)
             await notificationDispatcher.NotifyOrderDeliveredAsync(order.Id, cancellationToken);
         TempData["Success"] = "دریافت وجه با موفقیت ثبت شد.";
-        return RedirectToAction("Details", "Orders", new { id = orderId });
+        return checkout ? AfterPayment(order, purpose, split)
+            : RedirectToAction("Details", "Orders", new { id = orderId });
+
+        IActionResult Reject(string message, bool conflict = false)
+        {
+            if (!checkout)
+                return conflict ? Conflict(message) : BadRequest(message);
+
+            TempData["Error"] = message;
+            return RedirectToAction(nameof(Checkout), new { orderId, method, split });
+        }
     }
 
     [HttpGet]
-    public async Task<IActionResult> Start(long orderId, CancellationToken cancellationToken)
+    public async Task<IActionResult> Start(long orderId, CancellationToken cancellationToken, bool split = false)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
@@ -186,8 +233,8 @@ public sealed class OrderPaymentsController(
 
         if (registers.Count == 0)
         {
-            TempData["Error"] = "هیچ صندوق فعال و دارای دسترسی SadadBridge پیدا نشد. ابتدا صندوق، کارت‌خوان و دسترسی بریج را بررسی کنید.";
-            return RedirectToAction("Details", "Orders", new { id = orderId });
+            TempData["Error"] = "هیچ صندوق فعال و متصل به کارت‌خوان ثابت پیدا نشد. صندوق، کارت‌خوان و دسترسی SadadBridge را بررسی کنید.";
+            return RedirectToAction(nameof(Checkout), new { orderId, split });
         }
 
         var depositRemaining = Math.Max(0, order.RequestedDepositAmount - order.DepositAmount);
@@ -198,7 +245,8 @@ public sealed class OrderPaymentsController(
             OrderNumber = order.OrderNumber,
             RemainingAmount = order.RemainingAmount,
             Purpose = defaultPurpose,
-            Amount = defaultPurpose == PaymentPurpose.Deposit ? Math.Min(depositRemaining, order.RemainingAmount) : order.RemainingAmount,
+            Amount = split ? 0 : defaultPurpose == PaymentPurpose.Deposit ? Math.Min(depositRemaining, order.RemainingAmount) : order.RemainingAmount,
+            Split = split,
             CashRegisterId = registers[0].Value is string value && long.TryParse(value, out var id) ? id : 0,
             CashRegisters = registers
         };
@@ -317,12 +365,12 @@ public sealed class OrderPaymentsController(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return RedirectToAction(nameof(Wait), new { paymentId = payment.Id });
+        return RedirectToAction(nameof(Wait), new { paymentId = payment.Id, split = model.Split });
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Retry(long paymentId, CancellationToken cancellationToken)
+    public async Task<IActionResult> Retry(long paymentId, CancellationToken cancellationToken, bool split = false)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
@@ -340,7 +388,7 @@ public sealed class OrderPaymentsController(
         if (previous.Status is not (PaymentTransactionStatus.Failed or PaymentTransactionStatus.Cancelled))
         {
             TempData["Error"] = "ارسال مجدد فقط برای تراکنش ناموفق یا لغوشده مجاز است.";
-            return RedirectToAction(nameof(Wait), new { paymentId });
+            return RedirectToAction(nameof(Wait), new { paymentId, split });
         }
 
         var order = await db.Orders
@@ -362,7 +410,7 @@ public sealed class OrderPaymentsController(
         {
             await transaction.RollbackAsync(cancellationToken);
             TempData["Error"] = "به دلیل وجود تراکنش باز یا تغییر مانده سفارش، امکان ارسال مجدد وجود ندارد.";
-            return RedirectToAction(nameof(Wait), new { paymentId });
+            return RedirectToAction(nameof(Wait), new { paymentId, split });
         }
 
         var register = await db.CashRegisters
@@ -377,7 +425,7 @@ public sealed class OrderPaymentsController(
         {
             await transaction.RollbackAsync(cancellationToken);
             TempData["Error"] = "صندوق قبلی فعال نیست؛ از صفحه درخواست پرداخت، صندوق دیگری انتخاب کنید.";
-            return RedirectToAction(nameof(Wait), new { paymentId });
+            return RedirectToAction(nameof(Wait), new { paymentId, split });
         }
 
         var now = DateTime.UtcNow;
@@ -399,11 +447,11 @@ public sealed class OrderPaymentsController(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return RedirectToAction(nameof(Wait), new { paymentId = retry.Id });
+        return RedirectToAction(nameof(Wait), new { paymentId = retry.Id, split });
     }
 
     [HttpGet]
-    public async Task<IActionResult> Wait(long paymentId, CancellationToken cancellationToken)
+    public async Task<IActionResult> Wait(long paymentId, CancellationToken cancellationToken, bool split = false)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
@@ -416,13 +464,14 @@ public sealed class OrderPaymentsController(
         if (payment is null)
             return NotFound();
 
-        ViewBag.StatusUrl = Url.Action(nameof(Status), new { paymentId });
-        ViewBag.OrderDetailsUrl = Url.Action("Details", "Orders", new { id = payment.OrderId });
+        ViewBag.StatusUrl = Url.Action(nameof(Status), new { paymentId, split });
+        ViewBag.CheckoutUrl = Url.Action(nameof(Checkout), new { orderId = payment.OrderId, split });
+        ViewBag.Split = split;
         return View(payment);
     }
 
     [HttpGet]
-    public async Task<IActionResult> Status(long paymentId, CancellationToken cancellationToken)
+    public async Task<IActionResult> Status(long paymentId, CancellationToken cancellationToken, bool split = false)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
@@ -432,6 +481,7 @@ public sealed class OrderPaymentsController(
 
         var payment = await db.PaymentTransactions
             .AsNoTracking()
+            .Include(x => x.Order)
             .FirstOrDefaultAsync(x => x.Id == paymentId, cancellationToken);
 
         if (payment is null)
@@ -466,7 +516,12 @@ public sealed class OrderPaymentsController(
             rrn = payment.Rrn,
             traceNumber = payment.TraceNumber,
             completedAtUtc = payment.CompletedAtUtc,
-            isFinal
+            isFinal,
+            nextUrl = payment.Status == PaymentTransactionStatus.Succeeded
+                ? PaymentStageComplete(payment.Order, payment.Purpose)
+                    ? Url.Action("Details", "Orders", new { id = payment.OrderId })
+                    : Url.Action(nameof(Checkout), new { orderId = payment.OrderId, split })
+                : null
         });
     }
 

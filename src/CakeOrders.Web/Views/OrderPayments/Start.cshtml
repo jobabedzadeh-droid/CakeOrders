@@ -11,9 +11,7 @@
         <p>سفارش: <strong>@Model.OrderNumber</strong></p>
     </div>
     <a class="btn btn-light"
-       asp-controller="Orders"
-       asp-action="Details"
-       asp-route-id="@Model.OrderId">بازگشت به سفارش</a>
+       asp-action="Checkout" asp-route-orderId="@Model.OrderId" asp-route-split="@Model.Split">روش‌های پرداخت</a>
 </div>
 
 <section class="form-panel">
@@ -33,6 +31,7 @@
     <form asp-action="Start" method="post">
         @Html.AntiForgeryToken()
         <input asp-for="OrderId" type="hidden" />
+        <input asp-for="Split" type="hidden" />
         <input asp-for="OrderNumber" type="hidden" />
         <input asp-for="RemainingAmount" type="hidden" />
 
@@ -58,7 +57,7 @@
 
             <div class="form-field">
                 <label asp-for="Amount">مبلغ پرداخت (ریال)</label>
-                <input asp-for="Amount"
+                <input asp-for="Amount" asp-format="{0:#}"
                        id="paymentAmount"
                        data-money
                        type="number"
@@ -78,9 +77,7 @@
 
         <div class="form-actions">
             <a class="btn btn-light"
-               asp-controller="Orders"
-               asp-action="Details"
-               asp-route-id="@Model.OrderId">انصراف</a>
+               asp-action="Checkout" asp-route-orderId="@Model.OrderId" asp-route-split="@Model.Split">انصراف</a>
             <button type="submit" class="btn btn-primary">ثبت درخواست پرداخت</button>
         </div>
     </form>

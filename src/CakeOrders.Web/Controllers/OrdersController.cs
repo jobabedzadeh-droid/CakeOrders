@@ -561,7 +561,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             : order.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(order.ReferrerCode)
                 ? $"سفارش {order.OrderNumber} ثبت شد؛ تا ثبت کد معرف معتبر به کارگاه ارجاع نمی‌شود."
                 : $"سفارش {order.OrderNumber} ثبت شد؛ پس از پرداخت کامل بیعانه به کارگاه ارجاع خواهد شد.";
-        return RedirectToAction(nameof(Details), new { id = order.Id });
+        return RedirectToAction("Checkout", "OrderPayments", new { orderId = order.Id });
     }
 
     [HttpGet]
@@ -1284,7 +1284,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
                 ? $"سفارش شیرینی {order.OrderNumber} ثبت شد؛ تا ثبت کد معرف معتبر به کارگاه ارجاع نمی‌شود."
                 : $"سفارش شیرینی {order.OrderNumber} ثبت شد؛ پس از پرداخت کامل بیعانه به کارگاه‌های مربوطه ارجاع خواهد شد.";
 
-        return RedirectToAction(nameof(Details), new { id = order.Id });
+        return RedirectToAction("Checkout", "OrderPayments", new { orderId = order.Id });
     }
 
     [HttpGet]

@@ -1,6 +1,5 @@
 @model CakeOrders.Domain.Entities.Order
 @using CakeOrders.Domain.Entities
-@using System.Globalization
 @using CakeOrders.Web.Helpers
 @{
     ViewData["Title"] = "جزئیات سفارش";
@@ -24,7 +23,6 @@
             : Model.RequestedDepositAmount > Model.DepositAmount && Model.Status == OrderStatus.PendingReview
                 ? "در انتظار پرداخت بیعانه"
                 : GetStatusName(Model.Status);
-    var cashReceiptKey = Guid.NewGuid().ToString("N");
     var rahkaranOutbox = ViewBag.RahkaranSalesRequestOutbox as RahkaranSalesRequestOutbox;
     var rahkaranSyncText = rahkaranOutbox?.Status switch
     {
@@ -58,11 +56,11 @@
             </button>
         </form>
     }
-    @if (!isWorkshopMember)
+    @if (!isWorkshopMember && Model.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) && Model.RemainingAmount > 0)
     {
-        <a asp-controller="OrderPayments" asp-action="Start" asp-route-orderId="@Model.Id"
+        <a asp-controller="OrderPayments" asp-action="Checkout" asp-route-orderId="@Model.Id"
            class="btn @(canCompleteRouting ? "btn-secondary" : "btn-primary")">
-            <icon name="credit-card" size="sm" />درخواست پرداخت کارت‌خوان
+            <icon name="credit-card" size="sm" />ثبت پرداخت
         </a>
     }
     @if (!isWorkshopMember && canEditOrders)
@@ -330,67 +328,6 @@
 }
 </section>
 
-
-@if (!isWorkshopMember && Model.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) && Model.RemainingAmount > 0)
-{
-    <section class="form-panel">
-        <h3>ثبت دریافت وجه</h3>
-        <p class="text-muted">برای پرداخت ترکیبی، مبلغ هر بخش را جداگانه ثبت کنید. دریافت با کارت‌خوان ثابت از مسیر درخواست کارت‌خوان انجام می‌شود.</p>
-        <form asp-controller="OrderPayments" asp-action="ReceiveCash" method="post">
-            @Html.AntiForgeryToken()
-            <input type="hidden" name="orderId" value="@Model.Id" />
-            <input type="hidden" name="idempotencyKey" value="@cashReceiptKey" />
-            <div class="form-group">
-                <label for="manualPaymentMethod">روش دریافت</label>
-                <select id="manualPaymentMethod" name="method" class="form-control" required>
-                    <option value="Cash">نقد</option>
-                    <option value="MobilePos">کارت‌خوان سیار</option>
-                    <option value="CardTransfer">کارت‌به‌کارت</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="cashPurpose">نوع دریافت</label>
-                <select id="cashPurpose" name="purpose" class="form-control" required>
-                    @if (Model.RequestedDepositAmount > Model.DepositAmount)
-                    {
-                        <option value="@((int)PaymentPurpose.Deposit)">بیعانه</option>
-                    }
-                    @if (Model.RequestedDepositAmount <= Model.DepositAmount)
-                    {
-                        <option value="@((int)PaymentPurpose.Settlement)">تسویه</option>
-                    }
-                </select>
-            </div>
-            @{
-                var defaultCashAmount = Model.RequestedDepositAmount > Model.DepositAmount
-                    ? Math.Min(Model.RequestedDepositAmount - Model.DepositAmount, Model.RemainingAmount)
-                    : Model.RemainingAmount;
-                var maxCashAmount = (long)Math.Floor(defaultCashAmount);
-                var defaultCashInt = (long)Math.Floor(Math.Max(1m, defaultCashAmount));
-            }
-            <div class="form-group">
-                <label for="cashAmount">مبلغ دریافتی (ریال)</label>
-                <input id="cashAmount" name="amount" data-money type="number" min="1"
-                       max="@maxCashAmount.ToString(CultureInfo.InvariantCulture)"
-                       value="@defaultCashInt.ToString(CultureInfo.InvariantCulture)"
-                       step="1" class="form-control" required />
-            </div>
-            <div class="form-group">
-                <label for="cashReceiptReference">شماره رسید یا پیگیری</label>
-                <input id="cashReceiptReference" name="receiptReference" maxlength="100" class="form-control" aria-describedby="paymentReferenceHelp" />
-                <small id="paymentReferenceHelp">برای کارت‌خوان سیار و کارت‌به‌کارت الزامی است. رسید این دو روش را در راهکاران دستی ثبت کنید.</small>
-            </div>
-            <div class="form-group">
-                <label for="cashNotes">توضیحات (اختیاری)</label>
-                <textarea id="cashNotes" name="notes" maxlength="1000" rows="2" class="form-control"></textarea>
-            </div>
-            <button type="submit" class="btn btn-primary"
-                    onclick="return confirm('آیا دریافت واقعی این مبلغ را تأیید می‌کنید؟');">
-                تأیید دریافت وجه
-            </button>
-        </form>
-    </section>
-}
 
 @{
     var historyUserNames =

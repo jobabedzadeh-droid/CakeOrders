@@ -12,6 +12,8 @@ public sealed class OrderPaymentStartViewModel
 
     public decimal RemainingAmount { get; set; }
 
+    public bool Split { get; set; }
+
     [Required(ErrorMessage = "صندوق دریافت‌کننده را انتخاب کنید.")]
     public long CashRegisterId { get; set; }
 
