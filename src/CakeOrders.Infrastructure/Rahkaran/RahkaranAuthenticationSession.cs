@@ -122,12 +122,7 @@ public sealed class RahkaranAuthenticationSession : IDisposable
                     $"Rahkaran login returned {(int)loginResponse.StatusCode}, but the protected GetAllCashes verification returned {(int)probeResponse.StatusCode}.");
             probeResponse.EnsureSuccessStatusCode();
 
-            // Step 5: activate Retail cash-register session via CashierLogin when MachineName is configured.
-            if (!string.IsNullOrWhiteSpace(_options.MachineName))
-            {
-                await ActivateCashierCoreAsync(baseUri, _options.MachineName.Trim(), cancellationToken);
-            }
-
+            _cashierActivatedAtUtc = DateTimeOffset.MinValue;
             _authenticatedAtUtc = DateTimeOffset.UtcNow;
             _authenticated = true;
         }
@@ -142,9 +137,6 @@ public sealed class RahkaranAuthenticationSession : IDisposable
         await EnsureAuthenticatedAsync(cancellationToken);
 
         if (string.IsNullOrWhiteSpace(_options.MachineName))
-            return;
-
-        if ((DateTimeOffset.UtcNow - _cashierActivatedAtUtc) < CashierRefreshInterval)
             return;
 
         await _gate.WaitAsync(cancellationToken);
