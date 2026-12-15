@@ -613,6 +613,9 @@ public sealed record RahkaranRetailSalesOrderProjectionResult(
 
 public sealed class RahkaranRetailSalesOrderProjectionDto
 {
+    [JsonPropertyName("netPrice"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public decimal? NetPrice { get; init; }
+
     [JsonPropertyName("customerId"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public long? CustomerId { get; init; }
     [JsonPropertyName("customerSettlementId"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]

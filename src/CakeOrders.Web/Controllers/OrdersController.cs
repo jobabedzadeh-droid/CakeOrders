@@ -1977,6 +1977,53 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> CheckRahkaranSettlement(
+        long id, [FromServices] IRahkaranRetailSalesOrderClient client, CancellationToken cancellationToken)
+    {
+        if (!environment.IsDevelopment())
+            return NotFound();
+
+        var order = await db.Orders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (order is null)
+            return NotFound();
+        if (!rahkaranOptions.Value.Enabled || !rahkaranOptions.Value.UseRetailSalesOrderApi ||
+            !long.TryParse(order.RahkaranSalesRequestId, out var remoteOrderId) || remoteOrderId <= 0)
+        {
+            TempData["Error"] = "ابتدا فروش خرده‌فروشی باید در راهکاران ثبت شده باشد.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        try
+        {
+            var result = await client.GetSalesOrderAsync(remoteOrderId, cancellationToken);
+            if (!result.Succeeded || result.Order is null)
+            {
+                TempData["Error"] = "خواندن سفارش خرده‌فروشی از راهکاران ناموفق بود.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
+            var remote = result.Order;
+            var receipts = remote.Receipts?.Sum(x => x.Amount);
+            var payments = remote.Payments?.Sum(x => x.Amount);
+            var net = remote.NetPrice;
+            TempData["RahkaranSettlementCheck"] =
+                $"شناسهٔ فروش: {remoteOrderId} | مبلغ خالص: {Money(net)} | جمع رسیدهای برگشتی: {Money(receipts)} | جمع پرداخت‌های برگشتی: {Money(payments)} | بیعانهٔ ثبت‌شده در اپ: {Money(order.DepositAmount)} | شناسهٔ دریافت سفارش: {remote.CustomerSettlementId?.ToString() ?? "اعلام نشد"}";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException ||
+            ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Rahkaran settlement check failed for order {OrderId} ({ErrorType}).", id, ex.GetType().Name);
+            TempData["Error"] = "بررسی تسویه انجام نشد. اتصال صندوق راهکاران را بررسی کنید.";
+        }
+
+        return RedirectToAction(nameof(Details), new { id });
+
+        static string Money(decimal? amount) => amount.HasValue ? $"{amount.Value:N0} ریال" : "اعلام نشد";
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> CalculateRahkaranSale(
         long id, [FromServices] IRahkaranRetailSalesOrderClient client,
         [FromServices] RahkaranDevelopmentLog developmentLog, CancellationToken cancellationToken)
