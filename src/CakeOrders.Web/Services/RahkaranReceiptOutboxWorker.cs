@@ -651,9 +651,16 @@ public sealed class RahkaranReceiptOutboxWorker(
 
             foreach (var payment in pos)
             {
-                if (string.IsNullOrWhiteSpace(payment.TraceNumber) || string.IsNullOrWhiteSpace(payment.Rrn) ||
-                    string.IsNullOrWhiteSpace(payment.PosTerminal?.TerminalCode))
-                    throw new InvalidOperationException("شمارهٔ پیگیری، مرجع یا کد پایانهٔ پرداخت کارت‌خوان ثبت نشده است.");
+                var terminalCode = payment.PosTerminal?.TerminalCode?.Trim();
+                if (string.IsNullOrWhiteSpace(terminalCode))
+                    throw new InvalidOperationException(
+                        $"شناسهٔ پایانهٔ دستگاه «{payment.PosTerminal?.Name}» ثبت نشده است. در مدیریت دستگاه‌های کارت‌خوان، شناسهٔ پایانه را از روی رسید وارد کنید.");
+
+                if (string.IsNullOrWhiteSpace(payment.TraceNumber))
+                    throw new InvalidOperationException($"شمارهٔ پیگیری تراکنش کارت‌خوان {payment.Id} در پاسخ دستگاه ثبت نشده است.");
+
+                if (string.IsNullOrWhiteSpace(payment.Rrn))
+                    throw new InvalidOperationException($"شمارهٔ مرجع بانکی (RRN) تراکنش کارت‌خوان {payment.Id} در پاسخ دستگاه ثبت نشده است.");
 
                 receipts.Add(new RahkaranRetailReceipt
                 {
@@ -669,7 +676,7 @@ public sealed class RahkaranReceiptOutboxWorker(
                             .ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) },
                         new() { Key = "trackingNumber", Value = payment.TraceNumber },
                         new() { Key = "transactionNumber", Value = payment.Rrn },
-                        new() { Key = "terminalNumber", Value = payment.PosTerminal!.TerminalCode! }
+                        new() { Key = "terminalNumber", Value = terminalCode }
                     ]
                 });
             }
