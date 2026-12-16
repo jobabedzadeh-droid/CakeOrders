@@ -52,7 +52,7 @@
                         <th>روش</th>
                         <th>مبلغ</th>
                         <th>وضعیت و خطا</th>
-                        <th>شماره رسید راهکاران</th>
+                        <th>شماره سند راهکاران</th>
                         <th>زمان ثبت</th>
                         <th>عملیات</th>
                     </tr>
@@ -75,7 +75,7 @@
                                     <small>@item.CustomerPhone</small>
                                 }
                             </td>
-                            <td>@(item.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
+                            <td>@(item.IsRetailInvoice ? "فاکتور و تسویه خرده‌فروشی" : item.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
                             <td>@(item.Source == RahkaranReceiptSource.Cash ? "نقدی" : "کارت‌خوان")</td>
                             <td>@item.Amount.ToString("N0")</td>
                             <td>
@@ -110,7 +110,7 @@
                                         <button type="submit" class="btn btn-primary btn-sm">ارسال همین رسید</button>
                                     </form>
                                 }
-                                else if (item.Status == RahkaranReceiptSyncStatus.NeedsReview)
+                                else if (item.Status == RahkaranReceiptSyncStatus.NeedsReview && !item.InvoiceSubmissionUncertain)
                                 {
                                     <form asp-controller="RahkaranReceipts" asp-action="Retry" method="post"
                                           onsubmit="return confirm('ابتدا بررسی می‌شود شماره رسید @item.LocalDocumentNumber قبلاً در راهکاران ثبت نشده باشد و در صورت عدم ثبت ارسال خواهد شد. ادامه می‌دهید؟');">

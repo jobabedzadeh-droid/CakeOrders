@@ -16,6 +16,7 @@ public sealed record RahkaranRetailSalesOrderResult(
 {
     public decimal? CalculatedPrePayment { get; init; }
     public string? ResponseShape { get; init; }
+    public bool? BusinessSucceeded { get; init; }
     public IReadOnlyList<RahkaranCalculatedItem> CalculatedItems { get; init; } = [];
     public IReadOnlyList<RahkaranCalculatedPolicy> CalculatedPolicies { get; init; } = [];
 }
@@ -45,8 +46,10 @@ public interface IRahkaranRetailSalesOrderClient
     Task<RahkaranRetailCustomerResult> SaveCustomerAsync(
         RahkaranRetailCustomerRequest request,
         CancellationToken cancellationToken);
-    Task<RahkaranRetailSalesOrderResult> SaveCashSettlementInvoiceAsync(
-        JsonElement document, decimal cashAmount, decimal consumedPrePayment, CancellationToken cancellationToken);
+    Task<RahkaranRetailSalesOrderResult> SaveSettlementInvoiceAsync(
+        JsonElement document, IReadOnlyList<RahkaranRetailReceipt> receipts, CancellationToken cancellationToken);
+
+    Task<JsonElement> ReadRegisteredInvoiceAsync(long invoiceId, CancellationToken cancellationToken);
 
     Task<JsonElement> PreviewInvoiceAsync(object document, CancellationToken cancellationToken);
 
@@ -215,25 +218,11 @@ public sealed class RahkaranRetailSalesOrderClient(
             (int)response.StatusCode);
     }
 
-    public async Task<RahkaranRetailSalesOrderResult> SaveCashSettlementInvoiceAsync(
-        JsonElement document, decimal cashAmount, decimal consumedPrePayment, CancellationToken cancellationToken)
+    public async Task<RahkaranRetailSalesOrderResult> SaveSettlementInvoiceAsync(
+        JsonElement document, IReadOnlyList<RahkaranRetailReceipt> receipts, CancellationToken cancellationToken)
     {
-        if (cashAmount <= 0)
-            throw new ArgumentOutOfRangeException(nameof(cashAmount));
-        if (consumedPrePayment <= 0)
-            throw new ArgumentOutOfRangeException(nameof(consumedPrePayment));
-
         await session.EnsureCashierSessionAsync(cancellationToken);
-        var request = new
-        {
-            document,
-            receipts = new[]
-            {
-                new RahkaranRetailReceipt { Key = "PrePayment", Amount = consumedPrePayment },
-                new RahkaranRetailReceipt { Key = "Cash", Amount = cashAmount }
-            },
-            payments = Array.Empty<object>()
-        };
+        var request = new { document, receipts, payments = Array.Empty<object>() };
         using var response = await httpClient.PostAsJsonAsync(
             "Retail/Api/RetailDocuments/InvoiceService.svc/saveInvoice", request, JsonOptions, cancellationToken);
         return await ParseInvoiceSaveResponseAsync(response, cancellationToken);
@@ -288,7 +277,11 @@ public sealed class RahkaranRetailSalesOrderClient(
         var succeeded = response.IsSuccessStatusCode && businessSuccess != false &&
             string.IsNullOrWhiteSpace(error) && id is not null;
         return new RahkaranRetailSalesOrderResult(succeeded, id, number, null, null, error,
-            (int)response.StatusCode) { ResponseShape = $"{shape}, businessSuccess={businessSuccess?.ToString() ?? "missing"}" };
+            (int)response.StatusCode)
+        {
+            ResponseShape = $"{shape}, businessSuccess={businessSuccess?.ToString() ?? "missing"}",
+            BusinessSucceeded = businessSuccess
+        };
 
         static bool TryProperty(JsonElement element, string name, out JsonElement value)
         {
@@ -303,6 +296,13 @@ public sealed class RahkaranRetailSalesOrderClient(
             value = default;
             return false;
         }
+    }
+
+    public async Task<JsonElement> ReadRegisteredInvoiceAsync(long invoiceId, CancellationToken cancellationToken)
+    {
+        await session.EnsureCashierSessionAsync(cancellationToken);
+        return await ReadReferenceAsync("RetailInvoiceService", "GetInvoiceById",
+            new { id = invoiceId, lockDocument = false }, cancellationToken);
     }
 
     public Task<JsonElement> PreviewInvoiceAsync(object document, CancellationToken cancellationToken) =>
@@ -331,7 +331,7 @@ public sealed class RahkaranRetailSalesOrderClient(
                 settlementPolicyId = Number(item, "SettlementPolicyRef"),
                 fee = Number(item, "RoundedFee") ?? Number(item, "OriginalFee")
             }).ToArray();
-        return JsonSerializer.SerializeToElement(new { items = rows });
+        return JsonSerializer.SerializeToElement(new { orderStatus = Number(order, "Status"), items = rows });
 
         static decimal? Number(JsonElement item, string name) =>
             item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) &&

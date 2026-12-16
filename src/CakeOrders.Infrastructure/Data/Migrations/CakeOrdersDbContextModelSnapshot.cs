@@ -1306,6 +1306,12 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("CompletedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("InvoiceSubmissionUncertain")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsRetailInvoice")
+                        .HasColumnType("bit");
+
                     b.Property<string>("LastError")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");

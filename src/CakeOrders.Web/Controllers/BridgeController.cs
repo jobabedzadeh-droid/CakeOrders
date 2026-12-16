@@ -351,33 +351,10 @@ public sealed class BridgeController(
                 productionRouting.MarkDeliveredIfSettled(
                     payment.Order, null, DateTime.UtcNow);
 
-                var shouldQueueFinReceipt = !rahkaranOptions.Value.UseRetailSalesOrderApi;
-                if (!shouldQueueFinReceipt && payment.Purpose == PaymentPurpose.Settlement)
-                {
-                    var finConfigured = await db.RahkaranIntegrationSettings
-                        .AsNoTracking()
-                        .AnyAsync(x =>
-                            x.Id == 1 &&
-                            x.BranchId > 0 &&
-                            x.CashId > 0 &&
-                            x.SettlementPosBankAccountId > 0 &&
-                            x.SettlementPosAccountingOperationId > 0 &&
-                            x.SettlementPosCashFlowFactorId > 0,
-                            cancellationToken);
-
-                    if (finConfigured && payment.Order.CustomerId.HasValue)
-                    {
-                        shouldQueueFinReceipt = await db.Customers
-                            .AsNoTracking()
-                            .AnyAsync(x =>
-                                x.Id == payment.Order.CustomerId.Value &&
-                                x.RahkaranDLCode != null &&
-                                x.RahkaranDLCode != "",
-                                cancellationToken);
-                    }
-                }
-
-                if (shouldQueueFinReceipt)
+                var useRetail = rahkaranOptions.Value.UseRetailSalesOrderApi;
+                var queueRetailInvoice = useRetail && payment.Purpose == PaymentPurpose.Settlement &&
+                    payment.Order.RemainingAmount <= 0;
+                if (queueRetailInvoice || !useRetail)
                 {
                     db.RahkaranReceiptOutbox.Add(new RahkaranReceiptOutbox
                     {
@@ -385,7 +362,8 @@ public sealed class BridgeController(
                         PaymentTransactionId = payment.Id,
                         Source = RahkaranReceiptSource.PointOfSale,
                         Purpose = payment.Purpose,
-                        Amount = payment.Amount,
+                        IsRetailInvoice = queueRetailInvoice,
+                        Amount = queueRetailInvoice ? payment.Order.PaidAmount - payment.Order.DepositAmount : payment.Amount,
                         Status = RahkaranReceiptSyncStatus.Pending,
                         CreatedAtUtc = DateTime.UtcNow
                     });

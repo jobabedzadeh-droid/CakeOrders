@@ -11,7 +11,7 @@
         (matches("Notifications") && !matches("Notifications", "Index"));
     var isSystemSettings = matches("Branches") || matches("Workshops") || matches("Products") ||
         matches("ProductCategories") || matches("CashRegisters") || matches("PosTerminals") ||
-        matches("RahkaranSettings") || matches("RahkaranReceipts") || matches("RahkaranSalesTest");
+        matches("RahkaranSettings") || matches("RahkaranReceipts");
     var perms = await PermissionService.GetCurrentAsync();
     var displayName = perms.IsAuthenticated ? perms.DisplayName : User.GetDisplayName();
     var displayInitial = string.IsNullOrWhiteSpace(displayName) ? "ک" : displayName[0].ToString();

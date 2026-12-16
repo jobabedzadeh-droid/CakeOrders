@@ -140,34 +140,9 @@ public sealed class OrderPaymentsController(
 
         productionRouting.MarkDeliveredIfSettled(order, userId, now);
 
-        // In Retail mode, deposits are sent inside saveSalesOrder.
-        // Settlements only queue a FIN Treasury receipt when FIN settings and customer DLCode are configured.
-        var shouldQueueFinReceipt = !rahkaranOptions.Value.UseRetailSalesOrderApi;
-        if (method == ManualPaymentMethod.Cash && !shouldQueueFinReceipt && purpose == PaymentPurpose.Settlement)
-        {
-            var finConfigured = await db.RahkaranIntegrationSettings
-                .AsNoTracking()
-                .AnyAsync(x =>
-                    x.Id == 1 &&
-                    x.BranchId > 0 &&
-                    x.CashId > 0 &&
-                    x.SettlementCashAccountingOperationId > 0 &&
-                    x.SettlementCashFlowFactorId > 0,
-                    cancellationToken);
-
-            if (finConfigured && order.CustomerId.HasValue)
-            {
-                shouldQueueFinReceipt = await db.Customers
-                    .AsNoTracking()
-                    .AnyAsync(x =>
-                        x.Id == order.CustomerId.Value &&
-                        x.RahkaranDLCode != null &&
-                        x.RahkaranDLCode != "",
-                        cancellationToken);
-            }
-        }
-
-        if (method == ManualPaymentMethod.Cash && shouldQueueFinReceipt)
+        var useRetail = rahkaranOptions.Value.UseRetailSalesOrderApi;
+        var queueRetailInvoice = useRetail && purpose == PaymentPurpose.Settlement && order.RemainingAmount <= 0;
+        if (queueRetailInvoice || (!useRetail && method == ManualPaymentMethod.Cash))
         {
             db.RahkaranReceiptOutbox.Add(new RahkaranReceiptOutbox
             {
@@ -175,7 +150,8 @@ public sealed class OrderPaymentsController(
                 OrderCashPaymentId = cashPayment.Id,
                 Source = RahkaranReceiptSource.Cash,
                 Purpose = purpose,
-                Amount = amount,
+                IsRetailInvoice = queueRetailInvoice,
+                Amount = queueRetailInvoice ? order.PaidAmount - order.DepositAmount : amount,
                 Status = RahkaranReceiptSyncStatus.Pending,
                 CreatedAtUtc = now
             });

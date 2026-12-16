@@ -18,6 +18,7 @@ public sealed class RahkaranOptions
     public bool RetailAutoCreateCustomer { get; set; } = true;
     public long RetailDocumentPatternId { get; set; } = 4;
     public int RetailDocumentType { get; set; } = 2;
+    public long RetailInvoicePatternId { get; set; } = 1;
     public long RetailSettlementPolicyId { get; set; } = 2;
     public long RetailLoyaltyProgramId { get; set; } = 1;
     public bool RetailIncludePrePaymentPolicy { get; set; } = true;

@@ -128,8 +128,8 @@
                         <th>منبع دریافت</th>
                         <th>مبلغ (ریال)</th>
                         <th>وضعیت</th>
-                        <th>شناسه رسید راهکاران</th>
-                        <th>شماره رسید</th>
+                        <th>شناسه سند راهکاران</th>
+                        <th>شماره سند</th>
                         <th>توضیحات خطا</th>
                         @if (User.IsInRole("Admin"))
                         {
@@ -141,7 +141,7 @@
                     @foreach (var receipt in receiptOutboxes)
                     {
                         <tr>
-                            <td>@(receipt.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
+                            <td>@(receipt.IsRetailInvoice ? "فاکتور و تسویه خرده‌فروشی" : receipt.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
                             <td>@(receipt.Source == RahkaranReceiptSource.Cash ? "نقدی" : "کارت‌خوان")</td>
                             <td>@receipt.Amount.ToString("N0")</td>
                             <td>@ReceiptStatusText(receipt.Status)</td>
@@ -171,7 +171,7 @@
                                             <button type="submit" class="btn btn-primary btn-sm">ارسال به راهکاران</button>
                                         </form>
                                     }
-                                    else if (receipt.Status == RahkaranReceiptSyncStatus.NeedsReview)
+                                    else if (receipt.Status == RahkaranReceiptSyncStatus.NeedsReview && !receipt.InvoiceSubmissionUncertain)
                                     {
                                         <form asp-controller="RahkaranReceipts" asp-action="Retry" method="post"
                                               onsubmit="return confirm('آیا مطمئن هستید این رسید قبلاً در راهکاران ثبت نشده و می‌خواهید دوباره ارسال شود؟');">
@@ -207,48 +207,6 @@
         @if (!string.IsNullOrWhiteSpace(rahkaranOutbox.LastError))
         {
             <div class="alert-danger mt-3">@rahkaranOutbox.LastError</div>
-        }
-        <environment include="Development">
-            @if (User.IsInRole("Admin") && rahkaranOutbox.Status == RahkaranSalesRequestSyncStatus.Succeeded)
-            {
-                <form asp-action="CheckRahkaranSettlement" method="post" class="mt-3">
-                    <input type="hidden" name="id" value="@Model.Id" />
-                    <button type="submit" class="btn btn-secondary">بررسی اطلاعات تسویه از راهکاران</button>
-                </form>
-                <form asp-action="PreviewRahkaranInvoice" method="post" class="form-grid mt-3">
-                    <input type="hidden" name="id" value="@Model.Id" />
-                    <label>شناسه الگوی فاکتور <input name="invoicePatternId" type="number" value="1" min="1" required /></label>
-                    <label>نوع فاکتور <input name="invoiceType" type="number" value="1" min="1" required /></label>
-                    <label>نوع مبنای سفارش <input name="salesOrderReferenceType" type="number" value="1" min="0" required /></label>
-                    <button type="submit" class="btn btn-secondary">پیش‌نمایش فاکتور مبنادار</button>
-                </form>
-                <form asp-action="PreviewRahkaranInvoice" method="post" class="form-grid mt-3"
-                      onsubmit="return confirm('فاکتور آزمایشی و دریافت نقدی در راهکاران ثبت می‌شوند. مبلغ دریافتی را تأیید می‌کنید؟');">
-                    <input type="hidden" name="id" value="@Model.Id" />
-                    <input type="hidden" name="invoicePatternId" value="1" />
-                    <input type="hidden" name="invoiceType" value="1" />
-                    <input type="hidden" name="salesOrderReferenceType" value="1" />
-                    <label>وجه نقد دریافت‌شده برای تست (ریال)
-                        <input name="receivedCash" type="number" min="1" step="1" data-money required />
-                    </label>
-                    <button type="submit" class="btn btn-secondary">ثبت آزمایشی فاکتور و دریافت نقدی</button>
-                </form>
-            }
-            @if (TempData["RahkaranSettlementCheck"] is string settlementCheck)
-            {
-                <p class="alert-success" role="status">@settlementCheck</p>
-            }
-        </environment>
-        @if (TempData["RahkaranCalculation"] is string calculation)
-        {
-            <p class="alert-success" role="status">@calculation</p>
-        }
-        @if (User.IsInRole("Admin") && Model.Kind == OrderKind.BirthdayCake)
-        {
-            <form asp-action="CalculateRahkaranSale" method="post" class="mt-3">
-                <input type="hidden" name="id" value="@Model.Id" />
-                <button type="submit" class="btn btn-secondary">محاسبه در راهکاران</button>
-            </form>
         }
         @if (rahkaranOutbox.Status == RahkaranSalesRequestSyncStatus.NeedsReview)
         {
@@ -465,7 +423,7 @@
                         <th>روش</th>
                         <th>مبلغ (ریال)</th>
                         <th>ثبت‌کننده</th>
-                        <th>شماره رسید</th>
+                        <th>شماره سند</th>
                         <th>توضیحات</th>
                     </tr>
                 </thead>

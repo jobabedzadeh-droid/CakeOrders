@@ -34,6 +34,9 @@ public sealed class RahkaranReceiptOutbox
     public PaymentPurpose Purpose { get; set; } = PaymentPurpose.Deposit;
     public RahkaranReceiptSyncStatus Status { get; set; } = RahkaranReceiptSyncStatus.Pending;
 
+    public bool IsRetailInvoice { get; set; }
+    public bool InvoiceSubmissionUncertain { get; set; }
+
     public decimal Amount { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? ProcessingStartedAtUtc { get; set; }

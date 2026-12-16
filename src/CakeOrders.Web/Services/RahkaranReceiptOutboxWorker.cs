@@ -14,14 +14,14 @@ public sealed record RahkaranReceiptRetryOutcome(
     string? ErrorMessage);
 
 /// <summary>
-/// Posts one FIN receipt for every successfully recorded payment.
+/// Dispatches treasury receipts and retail invoices from the durable financial queue.
 /// Ambiguous outcomes are never retried automatically.
 /// </summary>
 public sealed class RahkaranReceiptOutboxWorker(
     IServiceScopeFactory scopeFactory,
     IOptions<RahkaranOptions> options,
     ILogger<RahkaranReceiptOutboxWorker> logger,
-    RahkaranDevelopmentLog developmentLog) : BackgroundService
+    RahkaranDevelopmentLog developmentLog, IWebHostEnvironment environment) : BackgroundService
 {
     private readonly RahkaranOptions _options = options.Value;
 
@@ -38,7 +38,7 @@ public sealed class RahkaranReceiptOutboxWorker(
         {
             try
             {
-                if (_options.Enabled && !_options.UseRetailSalesOrderApi)
+                if (_options.Enabled)
                     await ProcessOneAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
@@ -96,6 +96,9 @@ public sealed class RahkaranReceiptOutboxWorker(
 
             if (candidate is null)
                 return null;
+            if (candidate.IsRetailInvoice && candidate.InvoiceSubmissionUncertain)
+                return new RahkaranReceiptRetryOutcome(candidate.Status, false, "",
+                    "نتیجهٔ ثبت قبلی فاکتور نامشخص است. سند را در راهکاران بررسی کنید.");
 
             candidate.Status = RahkaranReceiptSyncStatus.Processing;
             candidate.ProcessingStartedAtUtc = DateTime.UtcNow;
@@ -150,9 +153,13 @@ public sealed class RahkaranReceiptOutboxWorker(
             }
 
             var candidate = await db.RahkaranReceiptOutbox
-                .FromSqlRaw(@"SELECT TOP (1) * FROM [RahkaranReceiptOutbox] WITH (UPDLOCK, READPAST, ROWLOCK)
-                              WHERE [Status] = 1
-                              ORDER BY [CreatedAtUtc], [Id]")
+                .FromSqlInterpolated($@"SELECT TOP (1) r.* FROM [RahkaranReceiptOutbox] r WITH (UPDLOCK, READPAST, ROWLOCK)
+                              INNER JOIN [Orders] o ON o.[Id] = r.[OrderId]
+                              WHERE r.[Status] = 1 AND r.[IsRetailInvoice] = {_options.UseRetailSalesOrderApi}
+                                AND (r.[IsRetailInvoice] = 0 OR o.[RahkaranSalesRequestId] IS NOT NULL
+                                    OR NOT EXISTS (SELECT 1 FROM [RahkaranSalesRequestOutbox] s
+                                        WHERE s.[OrderId] = r.[OrderId] AND s.[Status] IN (1, 2)))
+                              ORDER BY r.[CreatedAtUtc], r.[Id]")
                 .FirstOrDefaultAsync(ct);
 
             if (candidate is not null)
@@ -196,6 +203,12 @@ public sealed class RahkaranReceiptOutboxWorker(
 
         try
         {
+            if (entry.IsRetailInvoice)
+            {
+                await DispatchRetailInvoiceAsync(db, entry, retailClient, ct);
+                return false;
+            }
+
             var order = entry.Order;
             var documentNumber = BuildDocumentNumber(
                 order.OrderNumber,
@@ -510,4 +523,200 @@ public sealed class RahkaranReceiptOutboxWorker(
             return false;
         }
     }
+    private async Task DispatchRetailInvoiceAsync(CakeOrdersDbContext db, RahkaranReceiptOutbox entry,
+        IRahkaranRetailSalesOrderClient client, CancellationToken ct)
+    {
+        var order = entry.Order;
+        if (!_options.Enabled || !_options.UseRetailSalesOrderApi || order.Kind != OrderKind.BirthdayCake ||
+            order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount > 0 ||
+            !long.TryParse(order.RahkaranSalesRequestId, out var remoteId) || remoteId <= 0)
+            throw new InvalidOperationException("برای صدور فاکتور، فروش خرده‌فروشی باید ثبت و پرداخت سفارش کامل شده باشد.");
+
+        // Preserve the attempts created by earlier development versions during upgrades.
+        var priorAttempt = Path.Combine(environment.ContentRootPath, "App_Data", "retail-invoice-pilots", $"{order.Id}-{remoteId}.jsonl");
+        if (File.Exists(priorAttempt) || await db.RahkaranReceiptOutbox.AsNoTracking().AnyAsync(x =>
+                x.OrderId == order.Id && x.Id != entry.Id && x.Purpose == PaymentPurpose.Settlement, ct))
+            throw new InvalidOperationException("برای این سفارش سابقهٔ ثبت تسویه وجود دارد. فاکتور و دریافت‌های قبلی را در راهکاران بررسی کنید.");
+
+        var cash = await db.OrderCashPayments.AsNoTracking().Where(x => x.OrderId == order.Id &&
+            x.Purpose == PaymentPurpose.Settlement && x.Method == ManualPaymentMethod.Cash)
+            .SumAsync(x => x.Amount, ct);
+        var pos = await db.PaymentTransactions.AsNoTracking().Include(x => x.PosTerminal)
+            .Where(x => x.OrderId == order.Id && x.Purpose == PaymentPurpose.Settlement &&
+                x.Status == PaymentTransactionStatus.Succeeded)
+            .OrderBy(x => x.Id).ToListAsync(ct);
+        var settlementAmount = cash + pos.Sum(x => x.Amount);
+        if (settlementAmount <= 0 || settlementAmount != entry.Amount ||
+            settlementAmount != order.PaidAmount - order.DepositAmount)
+            throw new InvalidOperationException("مانده شامل پرداختی است که نگاشت خرده‌فروشی ندارد یا با سوابق دریافت تطبیق ندارد.");
+
+        var booking = (await client.GetSalesOrderAsync(remoteId, ct)).Order;
+        if (booking is null || (booking.Receipts?.Sum(x => x.Amount) ?? 0) != order.DepositAmount ||
+            booking.Payments?.Any(x => x.Amount != 0) == true)
+            throw new InvalidOperationException("بیعانه یا پرداخت‌های ثبت‌شده در راهکاران با سوابق سفارش مطابقت ندارند.");
+
+        var result = await client.ReadInvoiceBaseItemsAsync(remoteId, ct);
+        if (InvoiceNumber(result, "orderStatus") != 2)
+            throw new InvalidOperationException("سفارش مبنا برای صدور فاکتور باز نیست. فاکتورهای موجود را بررسی کنید.");
+        if (!result.TryGetProperty("items", out var items) || items.ValueKind != System.Text.Json.JsonValueKind.Array)
+            throw new InvalidOperationException("راهکاران فهرست اقلام مبنای فاکتور را برنگرداند.");
+
+        var lines = items.EnumerateArray().Where(x => InvoiceNumber(x, "salesOrderId") == remoteId)
+            .Select(x => new
+            {
+                referenceId = InvoiceNumber(x, "salesOrderItemId"),
+                quantity = InvoiceNumber(x, "remainingQuantity"),
+                productId = InvoiceNumber(x, "productId"),
+                unitId = InvoiceNumber(x, "unitId"),
+                inventoryId = InvoiceNumber(x, "inventoryId"),
+                customerId = InvoiceNumber(x, "customerId"),
+                currencyId = InvoiceNumber(x, "currencyId"),
+                salesAreaId = InvoiceNumber(x, "salesAreaId"),
+                settlementPolicyId = InvoiceNumber(x, "settlementPolicyId"),
+                fee = InvoiceNumber(x, "fee")
+            }).ToList();
+        var first = lines.FirstOrDefault();
+        if (first is null || lines.Any(x => x.referenceId is null or <= 0 || x.quantity is null or <= 0 ||
+            x.productId is null or <= 0 || x.unitId is null or <= 0 || x.fee is null or < 0 ||
+            x.customerId != first.customerId || x.currencyId != first.currencyId ||
+            x.salesAreaId != first.salesAreaId || x.inventoryId != first.inventoryId) ||
+            first.customerId is null or <= 0 || first.salesAreaId is null or <= 0 ||
+            first.inventoryId is null or <= 0 || first.currencyId is null or <= 0)
+            throw new InvalidOperationException("اقلام مانده با ارجاع‌های لازم برای همین سفارش در پاسخ راهکاران پیدا نشد.");
+
+        var document = new
+        {
+            id = 0, documentPatternId = _options.RetailInvoicePatternId, documentType = 1,
+            first.customerId, first.currencyId, first.salesAreaId, first.inventoryId,
+            settlementPolicyId = first.settlementPolicyId ?? _options.RetailSettlementPolicyId,
+            status = 1, policies = Array.Empty<object>(),
+            data = new { loyaltyProgramID = _options.RetailLoyaltyProgramId, discountCards = Array.Empty<object>() },
+            items = lines.Select(x => new
+            {
+                id = 0, x.referenceId, referenceType = 1,
+                x.productId, x.unitId, x.quantity, x.inventoryId, x.fee, price = x.quantity * x.fee,
+                policies = Array.Empty<object>(), toppings = Array.Empty<object>()
+            }).ToArray()
+        };
+        var calculated = await client.PreviewInvoiceAsync(document, ct);
+        if (!calculated.TryGetProperty("items", out var calculatedItems) ||
+            calculatedItems.ValueKind != System.Text.Json.JsonValueKind.Array ||
+            calculatedItems.EnumerateArray().Any(item => InvoiceNumber(item, "referenceType") != 1) ||
+            !lines.Select(x => x.referenceId).Order()
+                .SequenceEqual(calculatedItems.EnumerateArray().Select(x => InvoiceNumber(x, "referenceId")).Order()))
+            throw new InvalidOperationException("راهکاران ارجاع اقلام سفارش را در پیش‌نمایش حفظ نکرد.");
+
+        var net = InvoiceNumber(calculated, "netPrice");
+
+        if (net != booking.NetPrice || net != order.PaidAmount || settlementAmount != net - order.DepositAmount)
+            throw new InvalidOperationException("خالص فاکتور، خالص سفارش راهکاران و مجموع دریافتی تطبیق ندارند.");
+
+        if (!calculated.TryGetProperty("settlmentPolicyMethods", out var groups) ||
+            groups.ValueKind != System.Text.Json.JsonValueKind.Array)
+            throw new InvalidOperationException("راهکاران روش‌های تسویهٔ فاکتور را برنگرداند.");
+
+        var methods = groups.EnumerateArray()
+            .Where(x => x.TryGetProperty("settlementMethods", out var methods) &&
+                        methods.ValueKind == System.Text.Json.JsonValueKind.Array)
+            .SelectMany(x => x.GetProperty("settlementMethods").EnumerateArray()).ToArray();
+        var consumedPrePayment = methods.Where(x => Nature(x) == "PrePayment")
+            .Sum(x => InvoiceNumber(x, "amount") ?? 0);
+        if (consumedPrePayment != order.DepositAmount ||
+            (cash > 0 && !methods.Any(x => Nature(x) == "Cash")) ||
+            (pos.Count > 0 && !methods.Any(x => Nature(x) == "EReceipt")))
+            throw new InvalidOperationException("راهکاران اعمال کل بیعانه یا روش دریافت مانده را تأیید نکرد.");
+
+        var receipts = new List<RahkaranRetailReceipt>();
+        if (consumedPrePayment > 0)
+            receipts.Add(new RahkaranRetailReceipt { Key = "PrePayment", Amount = consumedPrePayment });
+        if (cash > 0)
+            receipts.Add(new RahkaranRetailReceipt { Key = "Cash", Amount = cash });
+        if (pos.Count > 0)
+        {
+            var bankAccountId = await db.RahkaranIntegrationSettings.AsNoTracking().Where(x => x.Id == 1)
+                .Select(x => x.SettlementPosBankAccountId).SingleOrDefaultAsync(ct);
+            if (bankAccountId is not > 0 || _options.RetailEPaymentBankId <= 0)
+                throw new InvalidOperationException("حساب بانکی تسویهٔ کارت‌خوان در تنظیمات راهکاران تکمیل نشده است.");
+
+            foreach (var payment in pos)
+            {
+                if (string.IsNullOrWhiteSpace(payment.TraceNumber) || string.IsNullOrWhiteSpace(payment.Rrn) ||
+                    string.IsNullOrWhiteSpace(payment.PosTerminal?.TerminalCode))
+                    throw new InvalidOperationException("شمارهٔ پیگیری، مرجع یا کد پایانهٔ پرداخت کارت‌خوان ثبت نشده است.");
+
+                receipts.Add(new RahkaranRetailReceipt
+                {
+                    Key = "EReceipt",
+                    Amount = payment.Amount,
+                    Attr =
+                    [
+                        new() { Key = "bankId", Value = _options.RetailEPaymentBankId.ToString(CultureInfo.InvariantCulture) },
+                        new() { Key = "bankAccountId", Value = bankAccountId.Value.ToString(CultureInfo.InvariantCulture) },
+                        new() { Key = "type", Value = _options.RetailEReceiptType.ToString(CultureInfo.InvariantCulture) },
+                        new() { Key = "date", Value = new DateTimeOffset(DateTime.SpecifyKind(
+                            payment.CompletedAtUtc ?? payment.CreatedAtUtc, DateTimeKind.Utc))
+                            .ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) },
+                        new() { Key = "trackingNumber", Value = payment.TraceNumber },
+                        new() { Key = "transactionNumber", Value = payment.Rrn },
+                        new() { Key = "terminalNumber", Value = payment.PosTerminal!.TerminalCode! }
+                    ]
+                });
+            }
+        }
+
+        entry.InvoiceSubmissionUncertain = true;
+        await db.SaveChangesAsync(ct);
+        var saved = await client.SaveSettlementInvoiceAsync(calculated, receipts, ct);
+        developmentLog.Write("retail.invoice.response", order.Id, entry.Id, new
+        {
+            remoteId, settlementAmount, consumedPrePayment, saved.Succeeded, saved.SalesOrderId, saved.HttpStatusCode
+        });
+
+        if (!saved.Succeeded || string.IsNullOrWhiteSpace(saved.SalesOrderId))
+        {
+            // Only a definitive rejection may be submitted again after correction.
+            if (saved.BusinessSucceeded == false && saved.SalesOrderId is null)
+                entry.InvoiceSubmissionUncertain = false;
+            throw new InvalidOperationException(saved.Error ?? "نتیجهٔ ثبت فاکتور نامشخص است.");
+        }
+
+        entry.RemoteReceiptId = saved.SalesOrderId;
+        entry.RemoteReceiptNumber = saved.SalesOrderNumber;
+        await db.SaveChangesAsync(ct);
+
+        if (!long.TryParse(saved.SalesOrderId, out var invoiceId) || invoiceId <= 0)
+            throw new InvalidOperationException("راهکاران شناسهٔ قابل استعلام برای فاکتور برنگرداند.");
+
+        var registeredInvoice = await client.ReadRegisteredInvoiceAsync(invoiceId, ct);
+        if (InvoiceNumber(registeredInvoice, "NetPrice") != net ||
+            InvoiceNumber(registeredInvoice, "CustomerSettlementRef") is null or <= 0 ||
+            !registeredInvoice.TryGetProperty("RmsInvoiceItems", out var registeredItems) ||
+            registeredItems.ValueKind != System.Text.Json.JsonValueKind.Array ||
+            !lines.Select(x => x.referenceId).Order()
+                .SequenceEqual(registeredItems.EnumerateArray().Select(x => InvoiceNumber(x, "ReferenceRef")).Order()))
+            throw new InvalidOperationException("فاکتور ایجاد شده است. اتصال سند دریافت و مبنای اقلام را در راهکاران بررسی کنید.");
+
+        entry.InvoiceSubmissionUncertain = false;
+        entry.CompletedAtUtc = DateTime.UtcNow;
+        entry.ProcessingStartedAtUtc = null;
+        entry.LastError = null;
+        entry.Status = RahkaranReceiptSyncStatus.Succeeded;
+        await db.SaveChangesAsync(ct);
+
+        static string? Nature(System.Text.Json.JsonElement item) =>
+            item.TryGetProperty("natureKey", out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
+                ? value.GetString() : null;
+    }
+
+    private static decimal? InvoiceNumber(System.Text.Json.JsonElement element, string name)
+    {
+        if (element.ValueKind != System.Text.Json.JsonValueKind.Object ||
+            !element.TryGetProperty(name, out var property))
+            return null;
+
+        return decimal.TryParse(property.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
+    }
+
 }
