@@ -610,7 +610,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             {
                 ["bankId"] = bankId.ToString(CultureInfo.InvariantCulture),
                 ["bankAccountId"] = bankAccountId.ToString(CultureInfo.InvariantCulture),
-                ["type"] = _options.RetailEReceiptType.ToString(CultureInfo.InvariantCulture),
+                ["eReceiptType"] = _options.RetailEReceiptType.ToString(CultureInfo.InvariantCulture),
                 ["date"] = txUnix.ToString(CultureInfo.InvariantCulture)
             };
 

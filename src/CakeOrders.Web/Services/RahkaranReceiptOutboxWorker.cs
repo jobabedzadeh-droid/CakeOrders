@@ -677,7 +677,7 @@ public sealed class RahkaranReceiptOutboxWorker(
                     {
                         ["bankId"] = _options.RetailEPaymentBankId.ToString(CultureInfo.InvariantCulture),
                         ["bankAccountId"] = bankAccountId.Value.ToString(CultureInfo.InvariantCulture),
-                        ["type"] = _options.RetailEReceiptType.ToString(CultureInfo.InvariantCulture),
+                        ["eReceiptType"] = _options.RetailEReceiptType.ToString(CultureInfo.InvariantCulture),
                         ["date"] = new DateTimeOffset(DateTime.SpecifyKind(
                             payment.CompletedAtUtc ?? payment.CreatedAtUtc, DateTimeKind.Utc))
                             .ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture),
