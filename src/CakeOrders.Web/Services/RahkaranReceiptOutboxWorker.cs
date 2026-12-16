@@ -687,7 +687,8 @@ public sealed class RahkaranReceiptOutboxWorker(
         var saved = await client.SaveSettlementInvoiceAsync(calculated, receipts, ct);
         developmentLog.Write("retail.invoice.response", order.Id, entry.Id, new
         {
-            remoteId, settlementAmount, consumedPrePayment, saved.Succeeded, saved.SalesOrderId, saved.HttpStatusCode
+            remoteId, settlementAmount, consumedPrePayment, saved.Succeeded, saved.SalesOrderId,
+            saved.HttpStatusCode, saved.BusinessSucceeded, saved.ResponseShape
         });
 
         if (!saved.Succeeded || string.IsNullOrWhiteSpace(saved.SalesOrderId))
@@ -695,7 +696,10 @@ public sealed class RahkaranReceiptOutboxWorker(
             // Only a definitive rejection may be submitted again after correction.
             if (saved.BusinessSucceeded == false && saved.SalesOrderId is null)
                 entry.InvoiceSubmissionUncertain = false;
-            throw new InvalidOperationException(saved.Error ?? "نتیجهٔ ثبت فاکتور نامشخص است.");
+            var detail = string.IsNullOrWhiteSpace(saved.Error)
+                ? "پاسخ راهکاران جزئیات خطا یا شناسهٔ قابل تأیید فاکتور نداشت."
+                : saved.Error;
+            throw new InvalidOperationException($"ثبت فاکتور فروش مبنای {remoteId} تأیید نشد (HTTP {saved.HttpStatusCode}). {detail}");
         }
 
         entry.RemoteReceiptId = saved.SalesOrderId;
