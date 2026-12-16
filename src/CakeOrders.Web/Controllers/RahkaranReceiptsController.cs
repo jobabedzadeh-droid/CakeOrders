@@ -38,6 +38,7 @@ public sealed class RahkaranReceiptsController(
                 x.Status,
                 x.Amount,
                 x.CreatedAtUtc,
+                x.RemoteReceiptId,
                 x.RemoteReceiptNumber,
                 x.LastError
             })
@@ -63,6 +64,7 @@ public sealed class RahkaranReceiptsController(
                 Status = x.Status,
                 Amount = x.Amount,
                 CreatedAtUtc = x.CreatedAtUtc,
+                RemoteReceiptId = x.RemoteReceiptId,
                 RemoteReceiptNumber = x.RemoteReceiptNumber,
                 LastError = x.LastError
             })
@@ -95,12 +97,12 @@ public sealed class RahkaranReceiptsController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Retry(long id, long? returnOrderId, CancellationToken cancellationToken)
+    public async Task<IActionResult> Retry(long id, long? returnOrderId, bool confirmedInvoiceAbsent, CancellationToken cancellationToken)
     {
         if (id <= 0)
             return BadRequest();
 
-        var outcome = await receiptWorker.RetryWithVerificationAsync(id, cancellationToken);
+        var outcome = await receiptWorker.RetryWithVerificationAsync(id, cancellationToken, confirmedInvoiceAbsent);
         if (outcome is null)
         {
             TempData["Error"] = "این رسید در وضعیت «در انتظار ارسال» یا «نیازمند بررسی» نیست.";

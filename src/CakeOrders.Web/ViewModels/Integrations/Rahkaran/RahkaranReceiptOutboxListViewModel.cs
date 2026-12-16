@@ -23,6 +23,7 @@ public sealed class RahkaranReceiptOutboxRowViewModel
     public RahkaranReceiptSyncStatus Status { get; init; }
     public decimal Amount { get; init; }
     public DateTime CreatedAtUtc { get; init; }
+    public string? RemoteReceiptId { get; init; }
     public string? RemoteReceiptNumber { get; init; }
     public string? LastError { get; init; }
 }

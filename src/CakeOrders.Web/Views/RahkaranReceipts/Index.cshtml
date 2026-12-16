@@ -119,6 +119,24 @@
                                         <button type="submit" class="btn btn-primary btn-sm">بررسی و ارسال مجدد</button>
                                     </form>
                                 }
+                                else if (item.Status == RahkaranReceiptSyncStatus.NeedsReview && item.InvoiceSubmissionUncertain)
+                                {
+                                    @if (string.IsNullOrWhiteSpace(item.RemoteReceiptId) && string.IsNullOrWhiteSpace(item.RemoteReceiptNumber))
+                                    {
+                                        <form asp-controller="RahkaranReceipts" asp-action="Retry" method="post">
+                                            <input type="hidden" name="id" value="@item.Id" />
+                                            <label>
+                                                <input type="checkbox" name="confirmedInvoiceAbsent" value="true" required />
+                                                فهرست راهکاران را بررسی کردم و فاکتور این فروش ثبت نشده است.
+                                            </label>
+                                            <button type="submit" class="btn btn-primary btn-sm">ارسال مجدد فاکتور</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">فاکتور دارای شناسه یا شماره است. سند را در راهکاران بررسی کنید.</span>
+                                    }
+                                }
                                 else
                                 {
                                     <span class="text-muted">—</span>

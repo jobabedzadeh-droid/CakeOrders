@@ -68,13 +68,15 @@ public sealed class RahkaranReceiptOutboxWorker(
 
     public Task<RahkaranReceiptRetryOutcome?> RetryWithVerificationAsync(
         long outboxId,
-        CancellationToken cancellationToken = default) =>
-        ClaimAndDispatchAsync(outboxId, allowRetryNeedsReview: true, cancellationToken);
+        CancellationToken cancellationToken = default,
+        bool confirmedInvoiceAbsent = false) =>
+        ClaimAndDispatchAsync(outboxId, allowRetryNeedsReview: true, cancellationToken, confirmedInvoiceAbsent);
 
     private async Task<RahkaranReceiptRetryOutcome?> ClaimAndDispatchAsync(
         long outboxId,
         bool allowRetryNeedsReview,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool confirmedInvoiceAbsent = false)
     {
         if (outboxId <= 0)
             throw new ArgumentOutOfRangeException(nameof(outboxId));
@@ -96,9 +98,14 @@ public sealed class RahkaranReceiptOutboxWorker(
 
             if (candidate is null)
                 return null;
-            if (candidate.IsRetailInvoice && candidate.InvoiceSubmissionUncertain)
+            if (candidate.IsRetailInvoice && candidate.InvoiceSubmissionUncertain &&
+                (!confirmedInvoiceAbsent || candidate.Status != RahkaranReceiptSyncStatus.NeedsReview ||
+                 !string.IsNullOrWhiteSpace(candidate.RemoteReceiptId) ||
+                 !string.IsNullOrWhiteSpace(candidate.RemoteReceiptNumber)))
+            {
                 return new RahkaranReceiptRetryOutcome(candidate.Status, false, "",
                     "نتیجهٔ ثبت قبلی فاکتور نامشخص است. سند را در راهکاران بررسی کنید.");
+            }
 
             candidate.Status = RahkaranReceiptSyncStatus.Processing;
             candidate.ProcessingStartedAtUtc = DateTime.UtcNow;
@@ -693,8 +700,10 @@ public sealed class RahkaranReceiptOutboxWorker(
 
         if (!saved.Succeeded || string.IsNullOrWhiteSpace(saved.SalesOrderId))
         {
-            // Only a definitive rejection may be submitted again after correction.
-            if (saved.BusinessSucceeded == false && saved.SalesOrderId is null)
+            entry.RemoteReceiptId = saved.SalesOrderId;
+            entry.RemoteReceiptNumber = saved.SalesOrderNumber;
+            // Keep the duplicate guard when the response contains evidence of a document.
+            if (saved.BusinessSucceeded == false && saved.SalesOrderId is null && saved.SalesOrderNumber is null)
                 entry.InvoiceSubmissionUncertain = false;
             var detail = string.IsNullOrWhiteSpace(saved.Error)
                 ? "پاسخ راهکاران جزئیات خطا یا شناسهٔ قابل تأیید فاکتور نداشت."
