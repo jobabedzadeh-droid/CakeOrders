@@ -2053,6 +2053,11 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             {
                 salesOrderId = remoteId, invoicePatternId, invoiceType, salesOrderReferenceType,
                 baseItems = document.items.Select(x => new { x.referenceId, x.productId, x.quantity }),
+                returnedItems = calculatedItems.EnumerateArray().Select(item => new
+                {
+                    referenceId = InvoiceNumber(item, "referenceId"),
+                    referenceType = InvoiceNumber(item, "referenceType")
+                }).ToArray(),
                 netPrice = net
             });
             TempData["RahkaranSettlementCheck"] =
