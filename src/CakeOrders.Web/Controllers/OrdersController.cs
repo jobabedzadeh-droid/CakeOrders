@@ -2000,7 +2000,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         try
         {
-            var result = await client.ReadInvoiceBaseItemsAsync(cancellationToken);
+            var result = await client.ReadInvoiceBaseItemsAsync(remoteId, cancellationToken);
             if (!result.TryGetProperty("items", out var items) || items.ValueKind != System.Text.Json.JsonValueKind.Array)
                 throw new InvalidOperationException("راهکاران فهرست اقلام مبنای فاکتور را برنگرداند.");
 
@@ -2015,6 +2015,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
                     customerId = InvoiceNumber(x, "customerId"),
                     currencyId = InvoiceNumber(x, "currencyId"),
                     salesAreaId = InvoiceNumber(x, "salesAreaId"),
+                    settlementPolicyId = InvoiceNumber(x, "settlementPolicyId"),
                     fee = InvoiceNumber(x, "fee")
                 }).ToList();
             var first = lines.FirstOrDefault();
@@ -2030,13 +2031,23 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             {
                 id = 0, documentPatternId = invoicePatternId, documentType = invoiceType,
                 first.customerId, first.currencyId, first.salesAreaId, first.inventoryId,
+                settlementPolicyId = first.settlementPolicyId ?? rahkaranOptions.Value.RetailSettlementPolicyId,
+                status = 1, policies = Array.Empty<object>(),
+                data = new { loyaltyProgramID = rahkaranOptions.Value.RetailLoyaltyProgramId, discountCards = Array.Empty<object>() },
                 items = lines.Select(x => new
                 {
                     id = 0, x.referenceId, referenceType = salesOrderReferenceType,
-                    x.productId, x.unitId, x.quantity, x.inventoryId, x.fee, price = x.quantity * x.fee
+                    x.productId, x.unitId, x.quantity, x.inventoryId, x.fee, price = x.quantity * x.fee,
+                    policies = Array.Empty<object>(), toppings = Array.Empty<object>()
                 }).ToArray()
             };
             var calculated = await client.PreviewInvoiceAsync(document, cancellationToken);
+            if (!calculated.TryGetProperty("items", out var calculatedItems) ||
+                calculatedItems.ValueKind != System.Text.Json.JsonValueKind.Array ||
+                !lines.Select(x => x.referenceId).Order()
+                    .SequenceEqual(calculatedItems.EnumerateArray().Select(x => InvoiceNumber(x, "referenceId")).Order()))
+                throw new InvalidOperationException("راهکاران ارجاع اقلام سفارش را در پیش‌نمایش حفظ نکرد.");
+
             var net = InvoiceNumber(calculated, "netPrice");
             developmentLog.Write("retail.invoice.preview", id, null, new
             {

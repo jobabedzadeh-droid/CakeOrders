@@ -46,7 +46,7 @@ public interface IRahkaranRetailSalesOrderClient
         CancellationToken cancellationToken);
     Task<JsonElement> PreviewInvoiceAsync(object document, CancellationToken cancellationToken);
 
-    Task<JsonElement> ReadInvoiceBaseItemsAsync(CancellationToken cancellationToken);
+    Task<JsonElement> ReadInvoiceBaseItemsAsync(long salesOrderId, CancellationToken cancellationToken);
 
     Task<RahkaranRetailSalesOrderProjectionResult> GetSalesOrderAsync(
         long salesOrderId,
@@ -214,8 +214,50 @@ public sealed class RahkaranRetailSalesOrderClient(
     public Task<JsonElement> PreviewInvoiceAsync(object document, CancellationToken cancellationToken) =>
         ReadInvoiceResultAsync("CalculateAmount", document, cancellationToken);
 
-    public Task<JsonElement> ReadInvoiceBaseItemsAsync(CancellationToken cancellationToken) =>
-        ReadInvoiceResultAsync("GetBaseSalesItemsOrders", new { argument = new { } }, cancellationToken);
+    public async Task<JsonElement> ReadInvoiceBaseItemsAsync(long salesOrderId, CancellationToken cancellationToken)
+    {
+        await session.EnsureCashierSessionAsync(cancellationToken);
+        var order = await ReadReferenceAsync("SalesOrderService", "GetRemainingSalesOrderById",
+            new { id = salesOrderId }, cancellationToken);
+        var items = await ReadReferenceAsync("RetailInvoiceService", "GetAllSalesOrderReferenceItems",
+            new { referenceRefs = new[] { salesOrderId } }, cancellationToken);
+
+        var rows = items.EnumerateArray().Where(item =>
+            Number(item, "DocumentRef") == salesOrderId).Select(item => new
+            {
+                salesOrderId,
+                salesOrderItemId = Number(item, "Id"),
+                remainingQuantity = Number(item, "Quantity"),
+                productId = Number(item, "ProductRef"),
+                unitId = Number(item, "UnitRef"),
+                inventoryId = Number(item, "InventoryRef"),
+                customerId = Number(order, "CustomerRef"),
+                currencyId = Number(order, "CurrencyRef"),
+                salesAreaId = Number(order, "SalesAreaRef"),
+                settlementPolicyId = Number(item, "SettlementPolicyRef"),
+                fee = Number(item, "RoundedFee") ?? Number(item, "OriginalFee")
+            }).ToArray();
+        return JsonSerializer.SerializeToElement(new { items = rows });
+
+        static decimal? Number(JsonElement item, string name) =>
+            item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) &&
+            decimal.TryParse(value.ToString(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
+    }
+
+    private async Task<JsonElement> ReadReferenceAsync(string service, string operation, object payload,
+        CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.PostAsJsonAsync(
+            $"Retail/RetailDocuments/WebServices/{service}.svc/{operation}", payload, JsonOptions, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        using var body = await response.Content.ReadFromJsonAsync<JsonDocument>(JsonOptions, cancellationToken);
+        if (body is null || !body.RootElement.TryGetProperty(operation + "Result", out var result) ||
+            result.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
+            throw new InvalidOperationException("راهکاران اطلاعات مبنای فاکتور را برنگرداند.");
+
+        return result.Clone();
+    }
 
     private async Task<JsonElement> ReadInvoiceResultAsync(
         string operation, object payload, CancellationToken cancellationToken)
