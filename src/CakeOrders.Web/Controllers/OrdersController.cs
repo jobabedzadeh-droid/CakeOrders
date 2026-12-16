@@ -2107,8 +2107,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             .Where(x => x.TryGetProperty("settlementMethods", out var methods) &&
                         methods.ValueKind == System.Text.Json.JsonValueKind.Array)
             .SelectMany(x => x.GetProperty("settlementMethods").EnumerateArray()).ToArray();
-        if (methods.Where(x => Nature(x) == "PrePayment").Sum(x => InvoiceNumber(x, "amount") ?? 0)
-                != order.DepositAmount || !methods.Any(x => Nature(x) == "Cash"))
+        var consumedPrePayment = methods.Where(x => Nature(x) == "PrePayment")
+            .Sum(x => InvoiceNumber(x, "amount") ?? 0);
+        if (consumedPrePayment != order.DepositAmount || !methods.Any(x => Nature(x) == "Cash"))
             throw new InvalidOperationException("راهکاران اعمال کل بیعانه و امکان دریافت نقدی را تأیید نکرد.");
 
         var directory = Path.Combine(environment.ContentRootPath, "App_Data", "retail-invoice-pilots");
@@ -2128,7 +2129,12 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         await writer.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new { remoteId, cash, net, order.DepositAmount }));
         await writer.FlushAsync(cancellationToken);
 
-        var result = await client.SaveCashSettlementInvoiceAsync(calculated, cash, cancellationToken);
+        developmentLog.Write("retail.invoice.pilot.request", order.Id, null, new
+        {
+            remoteId, net, cash, consumedPrePayment
+        });
+        var result = await client.SaveCashSettlementInvoiceAsync(
+            calculated, cash, consumedPrePayment, cancellationToken);
         await writer.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new
         {
             result.Succeeded, result.SalesOrderId, result.SalesOrderNumber, result.HttpStatusCode, result.ResponseShape

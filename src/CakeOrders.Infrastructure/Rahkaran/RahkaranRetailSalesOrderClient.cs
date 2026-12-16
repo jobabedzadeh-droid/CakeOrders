@@ -46,7 +46,7 @@ public interface IRahkaranRetailSalesOrderClient
         RahkaranRetailCustomerRequest request,
         CancellationToken cancellationToken);
     Task<RahkaranRetailSalesOrderResult> SaveCashSettlementInvoiceAsync(
-        JsonElement document, decimal cashAmount, CancellationToken cancellationToken);
+        JsonElement document, decimal cashAmount, decimal consumedPrePayment, CancellationToken cancellationToken);
 
     Task<JsonElement> PreviewInvoiceAsync(object document, CancellationToken cancellationToken);
 
@@ -216,16 +216,22 @@ public sealed class RahkaranRetailSalesOrderClient(
     }
 
     public async Task<RahkaranRetailSalesOrderResult> SaveCashSettlementInvoiceAsync(
-        JsonElement document, decimal cashAmount, CancellationToken cancellationToken)
+        JsonElement document, decimal cashAmount, decimal consumedPrePayment, CancellationToken cancellationToken)
     {
         if (cashAmount <= 0)
             throw new ArgumentOutOfRangeException(nameof(cashAmount));
+        if (consumedPrePayment <= 0)
+            throw new ArgumentOutOfRangeException(nameof(consumedPrePayment));
 
         await session.EnsureCashierSessionAsync(cancellationToken);
         var request = new
         {
             document,
-            receipts = new[] { new RahkaranRetailReceipt { Key = "Cash", Amount = cashAmount } },
+            receipts = new[]
+            {
+                new RahkaranRetailReceipt { Key = "PrePayment", Amount = consumedPrePayment },
+                new RahkaranRetailReceipt { Key = "Cash", Amount = cashAmount }
+            },
             payments = Array.Empty<object>()
         };
         using var response = await httpClient.PostAsJsonAsync(
