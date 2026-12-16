@@ -2140,7 +2140,16 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         });
 
         if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SalesOrderId))
-            throw new InvalidOperationException("ثبت فاکتور تأیید نشد. پیش از هر اقدام، فهرست فاکتورهای راهکاران را بررسی کنید.");
+        {
+            var detail = result.Error?.Trim();
+            // The common response parser can fall back to raw JSON or HTML; show only a short service message.
+            if (string.IsNullOrWhiteSpace(detail) || detail.Any(c => c is '{' or '[' or '<' or '\r' or '\n'))
+                detail = $"پاسخ راهکاران شناسهٔ معتبر فاکتور نداشت (HTTP {result.HttpStatusCode}).";
+            if (detail.Length > 300)
+                detail = detail[..300];
+
+            throw new InvalidOperationException($"ثبت فاکتور تأیید نشد. {detail}");
+        }
 
         return $"فاکتور آزمایشی ثبت شد. شناسه: {result.SalesOrderId} | شماره: {result.SalesOrderNumber ?? "اعلام نشد"}";
 
