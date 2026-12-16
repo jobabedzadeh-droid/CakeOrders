@@ -222,6 +222,17 @@
                     <label>نوع مبنای سفارش <input name="salesOrderReferenceType" type="number" value="1" min="0" required /></label>
                     <button type="submit" class="btn btn-secondary">پیش‌نمایش فاکتور مبنادار</button>
                 </form>
+                <form asp-action="PreviewRahkaranInvoice" method="post" class="form-grid mt-3"
+                      onsubmit="return confirm('فاکتور آزمایشی و دریافت نقدی در راهکاران ثبت می‌شوند. مبلغ دریافتی را تأیید می‌کنید؟');">
+                    <input type="hidden" name="id" value="@Model.Id" />
+                    <input type="hidden" name="invoicePatternId" value="1" />
+                    <input type="hidden" name="invoiceType" value="1" />
+                    <input type="hidden" name="salesOrderReferenceType" value="1" />
+                    <label>وجه نقد دریافت‌شده برای تست (ریال)
+                        <input name="receivedCash" type="number" min="1" step="1" data-money required />
+                    </label>
+                    <button type="submit" class="btn btn-secondary">ثبت آزمایشی فاکتور و دریافت نقدی</button>
+                </form>
             }
             @if (TempData["RahkaranSettlementCheck"] is string settlementCheck)
             {

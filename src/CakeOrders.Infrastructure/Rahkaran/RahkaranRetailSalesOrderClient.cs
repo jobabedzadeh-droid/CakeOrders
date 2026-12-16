@@ -44,6 +44,9 @@ public interface IRahkaranRetailSalesOrderClient
     Task<RahkaranRetailCustomerResult> SaveCustomerAsync(
         RahkaranRetailCustomerRequest request,
         CancellationToken cancellationToken);
+    Task<RahkaranRetailSalesOrderResult> SaveCashSettlementInvoiceAsync(
+        JsonElement document, decimal cashAmount, CancellationToken cancellationToken);
+
     Task<JsonElement> PreviewInvoiceAsync(object document, CancellationToken cancellationToken);
 
     Task<JsonElement> ReadInvoiceBaseItemsAsync(long salesOrderId, CancellationToken cancellationToken);
@@ -209,6 +212,24 @@ public sealed class RahkaranRetailSalesOrderClient(
             parsed?.Result?.Mobile,
             null,
             (int)response.StatusCode);
+    }
+
+    public async Task<RahkaranRetailSalesOrderResult> SaveCashSettlementInvoiceAsync(
+        JsonElement document, decimal cashAmount, CancellationToken cancellationToken)
+    {
+        if (cashAmount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(cashAmount));
+
+        await session.EnsureCashierSessionAsync(cancellationToken);
+        var request = new
+        {
+            document,
+            receipts = new[] { new RahkaranRetailReceipt { Key = "Cash", Amount = cashAmount } },
+            payments = Array.Empty<object>()
+        };
+        using var response = await httpClient.PostAsJsonAsync(
+            "Retail/Api/RetailDocuments/InvoiceService.svc/saveInvoice", request, JsonOptions, cancellationToken);
+        return await ParseResponseAsync(response, cancellationToken);
     }
 
     public Task<JsonElement> PreviewInvoiceAsync(object document, CancellationToken cancellationToken) =>

@@ -1978,7 +1978,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     [ValidateAntiForgeryToken]
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> PreviewRahkaranInvoice(
-        long id, long invoicePatternId, int invoiceType, int salesOrderReferenceType,
+        long id, long invoicePatternId, int invoiceType, int salesOrderReferenceType, decimal? receivedCash,
         [FromServices] IRahkaranRetailSalesOrderClient client,
         [FromServices] RahkaranDevelopmentLog developmentLog, CancellationToken cancellationToken)
     {
@@ -2049,6 +2049,12 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
                 throw new InvalidOperationException("راهکاران ارجاع اقلام سفارش را در پیش‌نمایش حفظ نکرد.");
 
             var net = InvoiceNumber(calculated, "netPrice");
+            if (receivedCash.HasValue)
+            {
+                TempData["RahkaranSettlementCheck"] = await SaveTestCashInvoiceAsync(
+                    order, remoteId, calculated, receivedCash.Value, client, developmentLog, cancellationToken);
+                return RedirectToAction(nameof(Details), new { id });
+            }
             developmentLog.Write("retail.invoice.preview", id, null, new
             {
                 salesOrderId = remoteId, invoicePatternId, invoiceType, salesOrderReferenceType,
@@ -2067,7 +2073,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         {
             TempData["Error"] = ex.Message;
         }
-        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException ||
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or IOException or UnauthorizedAccessException ||
             ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning("Rahkaran invoice preview failed for order {OrderId} ({ErrorType}).", id, ex.GetType().Name);
@@ -2075,6 +2081,72 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         }
 
         return RedirectToAction(nameof(Details), new { id });
+    }
+
+    private async Task<string> SaveTestCashInvoiceAsync(Order order, long remoteId,
+        System.Text.Json.JsonElement calculated, decimal cash, IRahkaranRetailSalesOrderClient client,
+        RahkaranDevelopmentLog developmentLog, CancellationToken cancellationToken)
+    {
+        var remote = await client.GetSalesOrderAsync(remoteId, cancellationToken);
+        var booking = remote.Order;
+        var net = InvoiceNumber(calculated, "netPrice");
+        if (!remote.Succeeded || booking is null || net is null || booking.NetPrice != net ||
+            booking.Receipts is null || booking.Receipts.Sum(x => x.Amount) != order.DepositAmount ||
+            booking.Payments?.Any(x => x.Amount != 0) == true ||
+            order.PaidAmount != order.DepositAmount || order.DepositAmount <= 0 ||
+            cash <= 0 || cash != net - order.DepositAmount ||
+            await db.RahkaranReceiptOutbox.AsNoTracking().AnyAsync(
+                x => x.OrderId == order.Id && x.Purpose == PaymentPurpose.Settlement, cancellationToken))
+            throw new InvalidOperationException("مبلغ سفارش، بیعانه، مانده نقدی یا وضعیت دریافت قبلی برای ثبت آزمایشی تطبیق ندارد.");
+
+        if (!calculated.TryGetProperty("settlmentPolicyMethods", out var groups) ||
+            groups.ValueKind != System.Text.Json.JsonValueKind.Array)
+            throw new InvalidOperationException("روش‌های تسویه از راهکاران دریافت نشد.");
+
+        var methods = groups.EnumerateArray()
+            .Where(x => x.TryGetProperty("settlementMethods", out var methods) &&
+                        methods.ValueKind == System.Text.Json.JsonValueKind.Array)
+            .SelectMany(x => x.GetProperty("settlementMethods").EnumerateArray()).ToArray();
+        if (methods.Where(x => Nature(x) == "PrePayment").Sum(x => InvoiceNumber(x, "amount") ?? 0)
+                != order.DepositAmount || !methods.Any(x => Nature(x) == "Cash"))
+            throw new InvalidOperationException("راهکاران اعمال کل بیعانه و امکان دریافت نقدی را تأیید نکرد.");
+
+        var directory = Path.Combine(environment.ContentRootPath, "App_Data", "retail-invoice-pilots");
+        Directory.CreateDirectory(directory);
+        var marker = Path.Combine(directory, $"{order.Id}-{remoteId}.jsonl");
+        FileStream attempt;
+        try
+        {
+            attempt = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        }
+        catch (IOException) when (System.IO.File.Exists(marker))
+        {
+            throw new InvalidOperationException("قبلاً برای این سفارش تلاش ثبت انجام شده است. وضعیت فاکتور را در راهکاران بررسی کنید.");
+        }
+
+        await using var writer = new StreamWriter(attempt);
+        await writer.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new { remoteId, cash, net, order.DepositAmount }));
+        await writer.FlushAsync(cancellationToken);
+
+        var result = await client.SaveCashSettlementInvoiceAsync(calculated, cash, cancellationToken);
+        await writer.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            result.Succeeded, result.SalesOrderId, result.SalesOrderNumber, result.HttpStatusCode
+        }));
+        await writer.FlushAsync(CancellationToken.None);
+        developmentLog.Write("retail.invoice.pilot.response", order.Id, null, new
+        {
+            remoteId, cash, result.Succeeded, result.SalesOrderId, result.SalesOrderNumber, result.HttpStatusCode
+        });
+
+        if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SalesOrderId))
+            throw new InvalidOperationException("ثبت فاکتور تأیید نشد. پیش از هر اقدام، فهرست فاکتورهای راهکاران را بررسی کنید.");
+
+        return $"فاکتور آزمایشی ثبت شد. شناسه: {result.SalesOrderId} | شماره: {result.SalesOrderNumber ?? "اعلام نشد"}";
+
+        static string? Nature(System.Text.Json.JsonElement item) =>
+            item.TryGetProperty("natureKey", out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
+                ? value.GetString() : null;
     }
 
     private static decimal? InvoiceNumber(System.Text.Json.JsonElement element, string name)
