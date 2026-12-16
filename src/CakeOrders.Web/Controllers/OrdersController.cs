@@ -2131,20 +2131,20 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         var result = await client.SaveCashSettlementInvoiceAsync(calculated, cash, cancellationToken);
         await writer.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new
         {
-            result.Succeeded, result.SalesOrderId, result.SalesOrderNumber, result.HttpStatusCode
+            result.Succeeded, result.SalesOrderId, result.SalesOrderNumber, result.HttpStatusCode, result.ResponseShape
         }));
         await writer.FlushAsync(CancellationToken.None);
         developmentLog.Write("retail.invoice.pilot.response", order.Id, null, new
         {
-            remoteId, cash, result.Succeeded, result.SalesOrderId, result.SalesOrderNumber, result.HttpStatusCode
+            remoteId, cash, result.Succeeded, result.SalesOrderId, result.SalesOrderNumber, result.HttpStatusCode, result.ResponseShape
         });
 
         if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SalesOrderId))
         {
             var detail = result.Error?.Trim();
             // The common response parser can fall back to raw JSON or HTML; show only a short service message.
-            if (string.IsNullOrWhiteSpace(detail) || detail.Any(c => c is '{' or '[' or '<' or '\r' or '\n'))
-                detail = $"پاسخ راهکاران شناسهٔ معتبر فاکتور نداشت (HTTP {result.HttpStatusCode}).";
+            if (string.IsNullOrWhiteSpace(detail) || detail.StartsWith('{') || detail.StartsWith('<'))
+                detail = $"شناسهٔ معتبر فاکتور دریافت نشد (HTTP {result.HttpStatusCode}، {result.ResponseShape}).";
             if (detail.Length > 300)
                 detail = detail[..300];
 

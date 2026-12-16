@@ -15,6 +15,7 @@ public sealed record RahkaranRetailSalesOrderResult(
     int HttpStatusCode)
 {
     public decimal? CalculatedPrePayment { get; init; }
+    public string? ResponseShape { get; init; }
     public IReadOnlyList<RahkaranCalculatedItem> CalculatedItems { get; init; } = [];
     public IReadOnlyList<RahkaranCalculatedPolicy> CalculatedPolicies { get; init; } = [];
 }
@@ -229,7 +230,73 @@ public sealed class RahkaranRetailSalesOrderClient(
         };
         using var response = await httpClient.PostAsJsonAsync(
             "Retail/Api/RetailDocuments/InvoiceService.svc/saveInvoice", request, JsonOptions, cancellationToken);
-        return await ParseResponseAsync(response, cancellationToken);
+        return await ParseInvoiceSaveResponseAsync(response, cancellationToken);
+    }
+
+    private static async Task<RahkaranRetailSalesOrderResult> ParseInvoiceSaveResponseAsync(
+        HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var shape = response.Content.Headers.ContentType?.MediaType ?? "unspecified";
+        var headerError = RahkaranAuthenticationSession.ExtractHeaderErrorSummary(response.Headers);
+        string? error = headerError;
+        string? id = null;
+        string? number = null;
+        bool? businessSuccess = null;
+        try
+        {
+            using var json = await response.Content.ReadFromJsonAsync<JsonDocument>(JsonOptions, cancellationToken);
+            if (json is not null)
+            {
+                var root = json.RootElement;
+                if (TryProperty(root, "SaveInvoiceResponse", out var wrapper))
+                    root = wrapper;
+                if (TryProperty(root, "SaveInvoiceResult", out var operation))
+                    root = operation;
+                var hasMetadata = TryProperty(root, "metadata", out var metadata);
+                var hasResult = TryProperty(root, "result", out var result);
+                var invoice = hasResult ? result : root;
+                var hasId = TryProperty(invoice, "id", out var identity);
+                var hasNumber = TryProperty(invoice, "number", out var invoiceNumber);
+                shape = $"{shape}, body={root.ValueKind}, metadata={hasMetadata}, result={(hasResult ? result.ValueKind.ToString() : "missing")}, id={hasId}";
+                if (hasMetadata && TryProperty(metadata, "isSuccessfull", out var success) &&
+                    success.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    businessSuccess = success.GetBoolean();
+                if (string.IsNullOrWhiteSpace(error) && hasMetadata &&
+                    TryProperty(metadata, "errorMessage", out var message) && message.ValueKind == JsonValueKind.String)
+                    error = message.GetString();
+                if (hasId && long.TryParse(identity.ToString(), out var parsedId) && parsedId > 0)
+                    id = parsedId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (hasNumber && invoiceNumber.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                    number = invoiceNumber.ToString();
+            }
+        }
+        catch (JsonException)
+        {
+            shape += ", invalid JSON";
+        }
+        catch (NotSupportedException)
+        {
+            shape += ", unsupported content type";
+        }
+
+        var succeeded = response.IsSuccessStatusCode && businessSuccess != false &&
+            string.IsNullOrWhiteSpace(error) && id is not null;
+        return new RahkaranRetailSalesOrderResult(succeeded, id, number, null, null, error,
+            (int)response.StatusCode) { ResponseShape = $"{shape}, businessSuccess={businessSuccess?.ToString() ?? "missing"}" };
+
+        static bool TryProperty(JsonElement element, string name, out JsonElement value)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+                foreach (var property in element.EnumerateObject())
+                    if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        value = property.Value;
+                        return true;
+                    }
+
+            value = default;
+            return false;
+        }
     }
 
     public Task<JsonElement> PreviewInvoiceAsync(object document, CancellationToken cancellationToken) =>
