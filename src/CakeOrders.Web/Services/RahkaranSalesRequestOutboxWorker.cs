@@ -409,38 +409,35 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             paymentCount = request.Payments.Count
         });
 
-        if (order.Discount > 0 || order.Kind == OrderKind.Sweets)
+        var calculated = await retailClient.CalculateAmountAsync(document, ct);
+        developmentLog.Write("retail.sales.calculate", order.Id, entry.Id, new
         {
-            var calculated = await retailClient.CalculateAmountAsync(document, ct);
-            developmentLog.Write("retail.sales.calculate", order.Id, entry.Id, new
+            calculated.HttpStatusCode,
+            calculated.Succeeded,
+            order.FinalAmount,
+            order.Discount,
+            calculated.NetPrice,
+            calculated.CalculatedPrePayment,
+            calculated.CalculatedItems,
+            calculated.CalculatedPolicies
+        });
+
+        if (!calculated.Succeeded || calculated.NetPrice is not decimal remoteNet)
+            throw new InvalidOperationException(
+                $"راهکاران مبلغ خالص سفارش را در مرحلهٔ محاسبه برنگرداند (HTTP {calculated.HttpStatusCode}).");
+
+        if (remoteNet != order.FinalAmount)
+        {
+            var message = $"مغایرت مبلغ سفارش ـ مبلغ نهایی اپ: {order.FinalAmount:N0} | مبلغ خالص راهکاران: {remoteNet:N0} ریال.";
+            if (document.Items.Count == 1 && calculated.CalculatedItems.Count == 1)
             {
-                calculated.HttpStatusCode,
-                calculated.Succeeded,
-                order.FinalAmount,
-                order.Discount,
-                calculated.NetPrice,
-                calculated.CalculatedPrePayment,
-                calculated.CalculatedItems,
-                calculated.CalculatedPolicies
-            });
-
-            if (!calculated.Succeeded || calculated.NetPrice is not decimal remoteNet)
-                throw new InvalidOperationException(
-                    $"راهکاران مبلغ خالص سفارش را در مرحلهٔ محاسبه برنگرداند (HTTP {calculated.HttpStatusCode}).");
-
-            if (remoteNet != order.FinalAmount)
-            {
-                var message = $"مغایرت مبلغ سفارش ـ مبلغ نهایی اپ: {order.FinalAmount:N0} | مبلغ خالص راهکاران: {remoteNet:N0} ریال.";
-                if (document.Items.Count == 1 && calculated.CalculatedItems.Count == 1)
-                {
-                    var sentItem = document.Items[0];
-                    var remoteItem = calculated.CalculatedItems[0];
-                    if (remoteItem.ProductId == sentItem.ProductId && remoteItem.Fee is decimal remoteFee && remoteFee != sentItem.Fee)
-                        message += $" قیمت واحد کالا ـ اپ: {sentItem.Fee:N0} | راهکاران: {remoteFee:N0} ریال.";
-                }
-
-                throw new InvalidOperationException(message);
+                var sentItem = document.Items[0];
+                var remoteItem = calculated.CalculatedItems[0];
+                if (remoteItem.ProductId == sentItem.ProductId && remoteItem.Fee is decimal remoteFee && remoteFee != sentItem.Fee)
+                    message += $" قیمت واحد کالا ـ اپ: {sentItem.Fee:N0} | راهکاران: {remoteFee:N0} ریال.";
             }
+
+            throw new InvalidOperationException(message);
         }
 
         var result = await retailClient.SaveSalesOrderAsync(request, ct);
