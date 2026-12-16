@@ -574,11 +574,11 @@ public sealed class RahkaranSalesRequestOutboxWorker(
 
         foreach (var cash in cashDeposits)
         {
-            var attrs = new List<RahkaranRetailReceiptAttr>();
+            var attrs = new Dictionary<string, string>();
             if (!string.IsNullOrWhiteSpace(cash.ReceiptReference))
-                attrs.Add(new RahkaranRetailReceiptAttr { Key = "trackingNumber", Value = cash.ReceiptReference.Trim() });
+                attrs["trackingNumber"] = cash.ReceiptReference.Trim();
             if (!string.IsNullOrWhiteSpace(cash.Notes))
-                attrs.Add(new RahkaranRetailReceiptAttr { Key = "description", Value = cash.Notes.Trim() });
+                attrs["description"] = cash.Notes.Trim();
 
             receipts.Add(new RahkaranRetailReceipt
             {
@@ -606,20 +606,20 @@ public sealed class RahkaranSalesRequestOutboxWorker(
                 ? settings.PosBankAccountId.Value
                 : _options.RetailEPaymentBankAccountId;
 
-            var attrs = new List<RahkaranRetailReceiptAttr>
+            var attrs = new Dictionary<string, string>
             {
-                new() { Key = "bankId", Value = bankId.ToString(CultureInfo.InvariantCulture) },
-                new() { Key = "bankAccountId", Value = bankAccountId.ToString(CultureInfo.InvariantCulture) },
-                new() { Key = "type", Value = _options.RetailEReceiptType.ToString(CultureInfo.InvariantCulture) },
-                new() { Key = "date", Value = txUnix.ToString(CultureInfo.InvariantCulture) }
+                ["bankId"] = bankId.ToString(CultureInfo.InvariantCulture),
+                ["bankAccountId"] = bankAccountId.ToString(CultureInfo.InvariantCulture),
+                ["type"] = _options.RetailEReceiptType.ToString(CultureInfo.InvariantCulture),
+                ["date"] = txUnix.ToString(CultureInfo.InvariantCulture)
             };
 
             if (!string.IsNullOrWhiteSpace(pos.TraceNumber))
-                attrs.Add(new RahkaranRetailReceiptAttr { Key = "trackingNumber", Value = pos.TraceNumber.Trim() });
+                attrs["trackingNumber"] = pos.TraceNumber.Trim();
             if (!string.IsNullOrWhiteSpace(pos.Rrn))
-                attrs.Add(new RahkaranRetailReceiptAttr { Key = "transactionNumber", Value = pos.Rrn.Trim() });
+                attrs["transactionNumber"] = pos.Rrn.Trim();
             if (!string.IsNullOrWhiteSpace(pos.PosTerminal?.TerminalCode))
-                attrs.Add(new RahkaranRetailReceiptAttr { Key = "terminalNumber", Value = pos.PosTerminal.TerminalCode.Trim() });
+                attrs["terminalNumber"] = pos.PosTerminal.TerminalCode.Trim();
 
             receipts.Add(new RahkaranRetailReceipt
             {

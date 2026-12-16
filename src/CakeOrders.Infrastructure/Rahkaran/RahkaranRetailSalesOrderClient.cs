@@ -684,13 +684,7 @@ public sealed class RahkaranRetailReceipt
 
     [JsonPropertyName("attr")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<RahkaranRetailReceiptAttr>? Attr { get; init; }
-}
-
-public sealed class RahkaranRetailReceiptAttr
-{
-    [JsonPropertyName("Key")] public string Key { get; init; } = string.Empty;
-    [JsonPropertyName("Value")] public string Value { get; init; } = string.Empty;
+    public IReadOnlyDictionary<string, string>? Attr { get; init; }
 }
 
 public sealed class RahkaranEPaymentBankAccountDto

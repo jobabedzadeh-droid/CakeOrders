@@ -673,18 +673,18 @@ public sealed class RahkaranReceiptOutboxWorker(
                 {
                     Key = "EReceipt",
                     Amount = payment.Amount,
-                    Attr =
-                    [
-                        new() { Key = "bankId", Value = _options.RetailEPaymentBankId.ToString(CultureInfo.InvariantCulture) },
-                        new() { Key = "bankAccountId", Value = bankAccountId.Value.ToString(CultureInfo.InvariantCulture) },
-                        new() { Key = "type", Value = _options.RetailEReceiptType.ToString(CultureInfo.InvariantCulture) },
-                        new() { Key = "date", Value = new DateTimeOffset(DateTime.SpecifyKind(
+                    Attr = new Dictionary<string, string>
+                    {
+                        ["bankId"] = _options.RetailEPaymentBankId.ToString(CultureInfo.InvariantCulture),
+                        ["bankAccountId"] = bankAccountId.Value.ToString(CultureInfo.InvariantCulture),
+                        ["type"] = _options.RetailEReceiptType.ToString(CultureInfo.InvariantCulture),
+                        ["date"] = new DateTimeOffset(DateTime.SpecifyKind(
                             payment.CompletedAtUtc ?? payment.CreatedAtUtc, DateTimeKind.Utc))
-                            .ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) },
-                        new() { Key = "trackingNumber", Value = payment.TraceNumber },
-                        new() { Key = "transactionNumber", Value = payment.Rrn },
-                        new() { Key = "terminalNumber", Value = terminalCode }
-                    ]
+                            .ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture),
+                        ["trackingNumber"] = payment.TraceNumber,
+                        ["transactionNumber"] = payment.Rrn,
+                        ["terminalNumber"] = terminalCode
+                    }
                 });
             }
         }
