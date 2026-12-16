@@ -176,6 +176,11 @@
         <span>تعداد نتایج: @totalCount</span>
     </div>
 
+    @if (ViewBag.RetailPriceWarning is string priceWarning)
+    {
+        <div class="alert alert-warning" role="status">@priceWarning</div>
+    }
+
     <form id="bulkCategoryForm"
           asp-action="BulkChangeCategory"
           method="post"
@@ -218,6 +223,7 @@
                 <th>نام محصول</th>
                 <th>گروه</th>
                 <th>واحد</th>
+                <th>قیمت پایهٔ واحد (ریال)</th>
                 <th>تعداد در کیلو</th>
                 <th>تخصیص شعب</th>
                 <th>وضعیت</th>
@@ -254,6 +260,19 @@
                             ProductUnit.Box => "جعبه",
                             _ => "—"
                         })
+                    </td>
+
+                    <td>
+                        @if (item.RetailUnitPrice is decimal price)
+                        {
+                            <strong>@price.ToString("N0")</strong>
+                        }
+                        else
+                        {
+                            <span class="text-muted">@(item.RahkaranProductId is not > 0 || item.RahkaranUnitId is not > 0
+                                ? "نگاشت ناقص"
+                                : item.RetailPriceChecked ? "قیمت اعلام نشد" : "دریافت نشد")</span>
+                        }
                     </td>
 
                     <td>@(item.PiecesPerKg.HasValue ? item.PiecesPerKg.Value.ToString("0.##") + " عدد" : "—")</td>
@@ -296,7 +315,7 @@
             @if (Model.Count == 0)
             {
                 <tr>
-                    <td colspan="9">
+                    <td colspan="10">
                         <p class="empty-state">محصولی با مشخصات انتخاب‌شده پیدا نشد.</p>
                     </td>
                 </tr>

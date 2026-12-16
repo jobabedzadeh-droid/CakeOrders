@@ -16,6 +16,8 @@ public sealed class ProductListItemViewModel
     public int RoutingCount { get; set; }
     public long? RahkaranProductId { get; set; }
     public long? RahkaranUnitId { get; set; }
+    public decimal? RetailUnitPrice { get; set; }
+    public bool RetailPriceChecked { get; set; }
     public DateTime? LastRahkaranSyncAtUtc { get; set; }
 }
 
