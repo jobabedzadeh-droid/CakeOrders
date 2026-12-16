@@ -299,8 +299,8 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             if (!long.TryParse(order.RahkaranCustomerId, out var customerId) || customerId <= 0)
                 throw new InvalidOperationException("شناسه مشتری راهکاران روی سفارش معتبر نیست.");
 
-            if (order.Kind != OrderKind.BirthdayCake)
-                throw new InvalidOperationException("نگاشت محصول و واحد اقلام شیرینی هنوز در تنظیمات تعریف نشده است؛ ارسال خودکار این نوع سفارش متوقف شد.");
+            if (order.Kind != OrderKind.BirthdayCake && !_options.UseRetailSalesOrderApi)
+                throw new InvalidOperationException("ارسال فروش شیرینی فقط از مسیر خرده‌فروشی پشتیبانی می‌شود.");
 
             var (productId, unitId) = order.CakeType switch
             {
@@ -357,7 +357,36 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         long? unitId,
         CancellationToken ct)
     {
-        var document = BuildRetailDocument(order, settings, _options, customerId, productId, unitId);
+        IReadOnlyList<RahkaranRetailDocumentItem>? sweetsItems = null;
+        if (order.Kind == OrderKind.Sweets)
+        {
+            var items = await db.OrderItems.AsNoTracking().Where(x => x.OrderId == order.Id)
+                .OrderBy(x => x.Id).Select(x => new
+                {
+                    x.ProductName, x.Quantity, x.UnitPrice, x.LineTotal,
+                    x.Product.RahkaranProductId, x.Product.RahkaranUnitId,
+                    CatalogUnit = x.Product.Unit, OrderUnit = x.Unit
+                }).ToListAsync(ct);
+            if (items.Count == 0)
+                throw new InvalidOperationException("سفارش شیرینی قلمی برای ارسال ندارد.");
+
+            var invalid = items.FirstOrDefault(x => x.RahkaranProductId is not > 0 ||
+                x.RahkaranUnitId is not > 0 || x.CatalogUnit != x.OrderUnit || x.Quantity <= 0 || x.UnitPrice < 0);
+            if (invalid is not null)
+                throw new InvalidOperationException($"نگاشت کالا یا واحد فروش «{invalid.ProductName}» را در فهرست محصولات تکمیل کنید.");
+
+            sweetsItems = items.Select(x => new RahkaranRetailDocumentItem
+            {
+                InventoryId = settings.SalesInventoryId ?? 0,
+                ProductId = x.RahkaranProductId!.Value,
+                UnitId = x.RahkaranUnitId!.Value,
+                Quantity = x.Quantity,
+                Fee = x.UnitPrice,
+                Price = x.LineTotal
+            }).ToArray();
+        }
+
+        var document = BuildRetailDocument(order, settings, _options, customerId, productId, unitId, sweetsItems);
         var receipts = await BuildRetailReceiptsAsync(db, order, settings, ct);
         var request = new RahkaranRetailSaveSalesOrderRequest { Document = document, Receipts = receipts };
         var policy = document.Policies.SingleOrDefault();
@@ -371,7 +400,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             order.FinalAmount,
             order.RequestedDepositAmount,
             order.DepositAmount,
-            item = new { order.RequestedWeightKg, order.PricePerKg, productId, unitId },
+            items = document.Items.Select(x => new { x.ProductId, x.UnitId, x.Quantity, x.Fee, x.Price }),
             prePaymentPolicyId = policy?.PolicyId,
             prePaymentPercent = policy?.Inputs.FirstOrDefault()?.NumericValue?.Percentage,
             calculatedPrePayment = policy?.Price,
@@ -380,11 +409,11 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             paymentCount = request.Payments.Count
         });
 
-        if (order.Discount > 0)
+        if (order.Discount > 0 || order.Kind == OrderKind.Sweets)
         {
             var calculated = await retailClient.CalculateAmountAsync(document, ct);
             if (!calculated.Succeeded || calculated.NetPrice != order.FinalAmount)
-                throw new InvalidOperationException("قیمت خالص راهکاران با مبلغ سفارش پس از تخفیف همکار مطابقت ندارد.");
+                throw new InvalidOperationException("قیمت خالص محاسبه‌شده در راهکاران با مبلغ نهایی سفارش تطبیق ندارد.");
         }
 
         var result = await retailClient.SaveSalesOrderAsync(request, ct);
@@ -428,16 +457,20 @@ public sealed class RahkaranSalesRequestOutboxWorker(
 
     internal static RahkaranRetailDocument BuildRetailDocument(
         Order order, RahkaranIntegrationSettings settings, RahkaranOptions options, long customerId,
-        long? productId, long? unitId)
+        long? productId, long? unitId, IReadOnlyList<RahkaranRetailDocumentItem>? sweetsItems = null)
     {
         var missing = new List<string>();
         if (settings.SalesInventoryId is not > 0) missing.Add("انبار");
         if (settings.SalesAreaId is not > 0) missing.Add("حوزه فروش");
         if (settings.SalesCurrencyId is not > 0) missing.Add("ارز");
-        if (productId is not > 0) missing.Add("محصول متناظر نوع کیک");
-        if (unitId is not > 0) missing.Add("واحد کیلوگرم");
-        if (order.RequestedWeightKg <= 0 || order.PricePerKg < 0 || order.FinalAmount < 0)
-            missing.Add("مقادیر معتبر وزن/قیمت سفارش");
+        if (sweetsItems is null)
+        {
+            if (productId is not > 0) missing.Add("محصول متناظر نوع کیک");
+            if (unitId is not > 0) missing.Add("واحد کیلوگرم");
+            if (order.RequestedWeightKg <= 0 || order.PricePerKg < 0)
+                missing.Add("مقادیر معتبر وزن و قیمت کیک");
+        }
+        if (order.FinalAmount < 0) missing.Add("مبلغ سفارش");
         if (missing.Count > 0)
             throw new InvalidOperationException("نگاشت یا داده‌های لازم Retail API تکمیل نیست: " + string.Join("، ", missing));
 
@@ -472,7 +505,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             CustomerId = customerId,
             Status = 1,
             CurrencyId = currencyId,
-            Description = BuildRetailOrderDescription(order),
+            Description = sweetsItems is null ? BuildRetailOrderDescription(order) : $"سفارش شیرینی {order.OrderNumber}",
             SettlementPolicyId = options.RetailSettlementPolicyId,
             Policies = policies,
             Data = new RahkaranRetailDocumentData
@@ -480,7 +513,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
                 LoyaltyProgramId = options.RetailLoyaltyProgramId,
                 DiscountCards = []
             },
-            Items =
+            Items = sweetsItems ??
             [
                 new RahkaranRetailDocumentItem
                 {

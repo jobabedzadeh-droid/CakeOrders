@@ -658,6 +658,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             .Where(x => cashReceiverIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.DisplayName, cancellationToken);
 
+        ViewBag.CanQueueRetailSalesOrder = rahkaranOptions.Value.Enabled && rahkaranOptions.Value.UseRetailSalesOrderApi;
         ViewBag.RahkaranSalesRequestOutbox = await db.RahkaranSalesRequestOutbox
             .AsNoTracking()
             .FirstOrDefaultAsync(x => x.OrderId == id, cancellationToken);
@@ -2020,12 +2021,24 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             return RedirectToAction(nameof(Details), new { id });
         }
 
+        if (order.DepositAmount < order.RequestedDepositAmount ||
+            (order.Kind == OrderKind.Sweets && !rahkaranOptions.Value.UseRetailSalesOrderApi))
+        {
+            TempData["Error"] = "بیعانه و حالت اتصال خرده‌فروشی را بررسی کنید.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
         var outbox = await db.RahkaranSalesRequestOutbox
             .FirstOrDefaultAsync(x => x.OrderId == id, cancellationToken);
         if (outbox is null)
         {
             await RahkaranSalesRequestOutboxEnqueuer.EnqueueIfMissingAsync(
                 db, id, DateTime.UtcNow, cancellationToken);
+        }
+        else if (outbox.Status is RahkaranSalesRequestSyncStatus.Pending or RahkaranSalesRequestSyncStatus.Processing)
+        {
+            TempData["Success"] = "این سفارش در صف ارسال به راهکاران است.";
+            return RedirectToAction(nameof(Details), new { id });
         }
         else if (outbox.Status == RahkaranSalesRequestSyncStatus.Succeeded)
         {

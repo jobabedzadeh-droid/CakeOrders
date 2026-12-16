@@ -527,10 +527,12 @@ public sealed class RahkaranReceiptOutboxWorker(
         IRahkaranRetailSalesOrderClient client, CancellationToken ct)
     {
         var order = entry.Order;
-        if (!_options.Enabled || !_options.UseRetailSalesOrderApi || order.Kind != OrderKind.BirthdayCake ||
-            order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount > 0 ||
-            !long.TryParse(order.RahkaranSalesRequestId, out var remoteId) || remoteId <= 0)
-            throw new InvalidOperationException("برای صدور فاکتور، فروش خرده‌فروشی باید ثبت و پرداخت سفارش کامل شده باشد.");
+        if (!_options.Enabled || !_options.UseRetailSalesOrderApi ||
+            order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount > 0)
+            throw new InvalidOperationException("صدور فاکتور خرده‌فروشی برای وضعیت فعلی سفارش امکان‌پذیر نیست.");
+
+        if (!long.TryParse(order.RahkaranSalesRequestId, out var remoteId) || remoteId <= 0)
+            throw new InvalidOperationException("فروش خرده‌فروشی هنوز شناسهٔ راهکاران ندارد. ابتدا فروش مبنا را ارسال یا بررسی کنید.");
 
         // Preserve the attempts created by earlier development versions during upgrades.
         var priorAttempt = Path.Combine(environment.ContentRootPath, "App_Data", "retail-invoice-pilots", $"{order.Id}-{remoteId}.jsonl");

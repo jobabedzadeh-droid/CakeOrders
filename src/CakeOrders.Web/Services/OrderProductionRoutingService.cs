@@ -1,10 +1,12 @@
+using CakeOrders.Infrastructure.Rahkaran;
+using Microsoft.Extensions.Options;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace CakeOrders.Web.Services;
 
-public sealed class OrderProductionRoutingService(CakeOrdersDbContext db)
+public sealed class OrderProductionRoutingService(CakeOrdersDbContext db, IOptions<RahkaranOptions>? options = null)
     : IOrderProductionRoutingService
 {
     public Task<bool> TryRouteBirthdayCakeAsync(
@@ -42,7 +44,7 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db)
                     : "تأیید خودکار سفارش پس از تکمیل پرداخت بیعانه.");
         }
 
-        if (order.Kind == OrderKind.BirthdayCake &&
+        if ((order.Kind == OrderKind.BirthdayCake || options?.Value.UseRetailSalesOrderApi == true) &&
             order.Status != OrderStatus.PendingReview &&
             order.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected))
         {

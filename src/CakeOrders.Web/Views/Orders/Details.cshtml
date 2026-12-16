@@ -194,6 +194,20 @@
         </div>
     </section>
 }
+@if (rahkaranOutbox is null && ViewBag.CanQueueRetailSalesOrder is true && User.IsInRole("Admin") &&
+    Model.Kind == OrderKind.Sweets && string.IsNullOrWhiteSpace(Model.RahkaranSalesRequestId) &&
+    Model.Status is not (OrderStatus.PendingReview or OrderStatus.Cancelled or OrderStatus.Rejected) &&
+    Model.DepositAmount >= Model.RequestedDepositAmount)
+{
+    <section class="form-panel">
+        <h2>فروش مبنای فاکتور راهکاران</h2>
+        <form asp-action="RetryRahkaranSync" method="post">
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-primary">ارسال فروش به راهکاران</button>
+        </form>
+    </section>
+}
+
 @if (rahkaranOutbox is not null)
 {
     <section class="form-panel">
