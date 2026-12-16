@@ -6,6 +6,7 @@
     var isEdit = Model.Id > 0;
     ViewData["Title"] = isEdit ? "ویرایش سفارش شیرینی" : "ثبت سفارش شیرینی";
     var isRetailMode = RahkaranOptions.Value.UseRetailSalesOrderApi;
+    var useRetailPrices = !isEdit && isRetailMode && RahkaranOptions.Value.Enabled;
     var safeCatalogJson = (Model.CatalogJson ?? "{}").Replace("</", "<\\/");
     var initialItemsJson = JsonSerializer.Serialize(
         Model.Items,
@@ -294,6 +295,9 @@
 (function () {
     const isEdit = @(isEdit ? "true" : "false");
     const isRetailMode = @(isRetailMode ? "true" : "false");
+    const useRetailPrices = @(useRetailPrices ? "true" : "false");
+    const productPriceUrl = '@Url.Action("SweetsProductPrice", "Orders")';
+    const submitButton = document.querySelector('#sweetsOrderForm button[type="submit"]');
     const existingDepositAmount = @Model.ExistingDepositAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     // Persian DatePicker
@@ -571,14 +575,54 @@
         grandTotal -= discount;
         employeeDiscountHint.hidden = !employeeCustomer;
         employeeDiscountHint.textContent = employeeCustomer ? `تخفیف همکار (۵٪) ${fmtInt(discount)} ریال` : '';
-        summaryGrandTotal.textContent = `${fmtInt(grandTotal)} ریال`;
-        calculatedTotalDisplay.textContent = fmtInt(grandTotal);
+        const pricesIncomplete = useRetailPrices && rows.some(tr =>
+            tr.querySelector('.sweets-product-select').value &&
+            !(Number(MoneyInputs.getValue(tr.querySelector('.sweets-price-input'))) > 0));
+        submitButton.disabled = pricesIncomplete;
+        summaryGrandTotal.textContent = pricesIncomplete ? 'در انتظار قیمت کالاها' : `${fmtInt(grandTotal)} ریال`;
+        calculatedTotalDisplay.textContent = pricesIncomplete ? "—" : fmtInt(grandTotal);
 
         const autoDeposit = Math.round(grandTotal * 0.5);
         const effectiveDeposit = isEdit
             ? Math.max(existingDepositAmount, Math.min(grandTotal, autoDeposit))
             : autoDeposit;
-        MoneyInputs.setValue(depositInput, effectiveDeposit);
+        MoneyInputs.setValue(depositInput, pricesIncomplete ? "" : effectiveDeposit);
+    }
+
+    async function loadProductPrice(tr) {
+        if (!useRetailPrices) return;
+
+        const productSelect = tr.querySelector('.sweets-product-select');
+        const priceInput = tr.querySelector('.sweets-price-input');
+        const priceStatus = tr.querySelector('.sweets-price-status');
+        const productId = productSelect.value;
+        tr.querySelector('.sweets-price-retry').hidden = true;
+        const request = Symbol();
+        tr.priceRequest = request;
+        MoneyInputs.setValue(priceInput, '');
+        priceStatus.textContent = productId ? 'در حال دریافت قیمت…' : '';
+        updateTotals();
+        if (!productId) return;
+
+        try {
+            const response = await fetch(`${productPriceUrl}?productId=${encodeURIComponent(productId)}`);
+            const result = await response.json();
+            if (tr.priceRequest !== request || !tr.isConnected) return;
+
+            if (response.ok && Number(result.unitPrice) > 0) {
+                MoneyInputs.setValue(priceInput, result.unitPrice);
+                priceStatus.textContent = '';
+            } else {
+                priceStatus.textContent = result.message || 'قیمت دریافت نشد.';
+            }
+        } catch {
+            if (tr.priceRequest !== request || !tr.isConnected) return;
+            priceStatus.textContent = 'قیمت دریافت نشد.';
+        }
+
+        const retryPrice = tr.querySelector('.sweets-price-retry');
+        retryPrice.hidden = Number(MoneyInputs.getValue(priceInput)) > 0;
+        updateTotals();
     }
 
     function createRow(data) {
@@ -645,7 +689,8 @@
         const priceInput = document.createElement('input');
         priceInput.type = 'number';
         priceInput.min = '0';
-        priceInput.step = '1000';
+        priceInput.step = '1';
+        priceInput.readOnly = useRetailPrices;
         priceInput.dir = 'ltr';
         priceInput.placeholder = '۰';
         priceInput.className = 'form-control sweets-price-input';
@@ -654,6 +699,19 @@
         }
         MoneyInputs.enable(priceInput);
         tdPrice.appendChild(priceInput);
+        if (useRetailPrices) {
+            priceInput.setAttribute('aria-label', 'قیمت واحد راهکاران');
+            const priceStatus = document.createElement('small');
+            priceStatus.className = 'sweets-price-status';
+            priceStatus.setAttribute('role', 'status');
+            const retryPrice = document.createElement('button');
+            retryPrice.type = 'button';
+            retryPrice.className = 'btn btn-light btn-sm sweets-price-retry';
+            retryPrice.textContent = 'دریافت دوبارهٔ قیمت';
+            retryPrice.hidden = true;
+            retryPrice.addEventListener('click', () => loadProductPrice(tr));
+            tdPrice.append(priceStatus, retryPrice);
+        }
         tr.appendChild(tdPrice);
 
         const tdTotal = document.createElement('td');
@@ -683,6 +741,7 @@
         productSelect.addEventListener('change', () => {
             populateWorkshopSelect(workshopSelect, productSelect.value, '');
             updateRowMeta(tr);
+            loadProductPrice(tr);
             if (piecesInput.value) {
                 recalcRowFromPieces(tr);
             } else {
@@ -721,6 +780,7 @@
         });
 
         tbody.appendChild(tr);
+        if (useRetailPrices && productSelect.value && !(Number(item.unitPrice) > 0)) loadProductPrice(tr);
         updateRowMeta(tr);
         reindexRows();
         updateTotals();
@@ -748,6 +808,7 @@
         productSelect.value = String(product.id);
         populateWorkshopSelect(workshopSelect, product.id, '');
         updateRowMeta(tr);
+        loadProductPrice(tr);
         updateTotals();
 
         quickSearchInput.value = '';

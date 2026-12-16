@@ -24,6 +24,7 @@ builder.Services.AddScoped<CakeOrders.Web.Services.INotificationDispatcherServic
 builder.Services.AddHostedService<CakeOrders.Web.Services.NotificationSchedulerWorker>();
 
 builder.Services.AddScoped<CakeOrders.Web.Services.OrderNumberAllocator>();
+builder.Services.AddScoped<CakeOrders.Web.Services.RahkaranProductPricing>();
 
 builder.Services.AddControllersWithViews();
 builder.Services.AddDbContext<CakeOrdersDbContext>(options =>

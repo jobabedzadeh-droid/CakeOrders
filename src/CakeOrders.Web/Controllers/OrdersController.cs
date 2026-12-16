@@ -18,7 +18,7 @@ using System.Text;
 namespace CakeOrders.Web.Controllers;
 
 [Authorize(Roles = AppRoles.OperatorRoles)]
-public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment environment, IOrderProductionRoutingService productionRouting, IOptions<RahkaranOptions> rahkaranOptions, IUserPermissionService permissions, INotificationDispatcherService notificationDispatcher, OrderNumberAllocator orderNumbers, ILogger<OrdersController> logger) : Controller
+public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment environment, IOrderProductionRoutingService productionRouting, IOptions<RahkaranOptions> rahkaranOptions, IUserPermissionService permissions, INotificationDispatcherService notificationDispatcher, OrderNumberAllocator orderNumbers, RahkaranProductPricing pricing, ILogger<OrdersController> logger) : Controller
 {
     private const long MaxImageBytes = 5 * 1024 * 1024;
 
@@ -1126,6 +1126,32 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         return View("SweetsForm", model);
     }
 
+    [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> SweetsProductPrice(long productId, CancellationToken cancellationToken)
+    {
+        if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+        if (!rahkaranOptions.Value.Enabled || !rahkaranOptions.Value.UseRetailSalesOrderApi)
+            return NotFound();
+
+        var product = await db.Products.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == productId && x.IsActive && x.Category.IsActive, cancellationToken);
+        if (product is null)
+            return NotFound();
+        if (product.RahkaranProductId is not > 0 || product.RahkaranUnitId is not > 0)
+            return UnprocessableEntity(new { message = "نگاشت کالا یا واحد در راهکاران ناقص است." });
+
+        var key = (product.RahkaranProductId.Value, product.RahkaranUnitId.Value);
+        var prices = await pricing.ReadAsync([key], cancellationToken);
+        if (!prices.TryGetValue(key, out var price))
+            return StatusCode(503, new { message = "دریافت قیمت از راهکاران ممکن نشد." });
+        if (price is not > 0)
+            return UnprocessableEntity(new { message = "راهکاران قیمت فروش این کالا را اعلام نکرد." });
+
+        return Json(new { unitPrice = price });
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateSweets(
@@ -1134,6 +1160,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
+
+        model.Id = 0;
 
         Customer? selectedCustomer = null;
         if (!model.CustomerId.HasValue || model.CustomerId.Value <= 0)
@@ -1674,6 +1702,13 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             .Where(x => productIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, cancellationToken);
 
+        var useRetailPrices = model.Id == 0 && rahkaranOptions.Value.Enabled && rahkaranOptions.Value.UseRetailSalesOrderApi;
+        var retailPrices = useRetailPrices
+            ? await pricing.ReadAsync(productsById.Values
+                .Where(x => x.RahkaranProductId is > 0 && x.RahkaranUnitId is > 0)
+                .Select(x => (x.RahkaranProductId!.Value, x.RahkaranUnitId!.Value)), cancellationToken)
+            : null;
+
         var branchWorkshopsById = branchId > 0
             ? await db.Workshops
                 .AsNoTracking()
@@ -1742,6 +1777,25 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             }
 
             var unitPrice = Math.Round(Math.Max(0m, row.UnitPrice), 0, MidpointRounding.AwayFromZero);
+            if (retailPrices is not null)
+            {
+                if (product.RahkaranProductId is not > 0 || product.RahkaranUnitId is not > 0 ||
+                    !retailPrices.TryGetValue((product.RahkaranProductId.Value, product.RahkaranUnitId.Value), out var price) ||
+                    price is not > 0)
+                {
+                    row.UnitPrice = 0;
+                    ModelState.AddModelError($"Items[{i}].UnitPrice", $"قیمت «{product.Name}» از راهکاران دریافت نشد.");
+                    continue;
+                }
+
+                if (price.Value != unitPrice)
+                    ModelState.AddModelError($"Items[{i}].UnitPrice",
+                        $"قیمت «{product.Name}» به {price.Value:N0} ریال به‌روز شد. مبلغ جدید را بررسی و دوباره ثبت کنید.");
+
+                unitPrice = price.Value;
+                row.UnitPrice = unitPrice;
+            }
+
             var lineTotal = Math.Round(quantity * unitPrice, 0, MidpointRounding.AwayFromZero);
 
             result.Add(new OrderItem

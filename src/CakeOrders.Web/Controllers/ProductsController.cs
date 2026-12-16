@@ -4,6 +4,7 @@ using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
 using CakeOrders.Infrastructure.Rahkaran;
 using CakeOrders.Web.ViewModels.ProductManagement;
+using CakeOrders.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -16,7 +17,7 @@ namespace CakeOrders.Web.Controllers;
 public sealed class ProductsController(
     CakeOrdersDbContext db,
     IRahkaranMasterDataClient rahkaran,
-    IRahkaranRetailSalesOrderClient retail,
+    RahkaranProductPricing pricing,
     IOptions<RahkaranOptions> rahkaranOptions,
     ILogger<ProductsController> logger) : Controller
 {
@@ -163,67 +164,17 @@ public sealed class ProductsController(
             return;
         }
 
-        var groups = mapped.GroupBy(x => (Product: x.RahkaranProductId!.Value, Unit: x.RahkaranUnitId!.Value))
-            .ToDictionary(x => x.Key, x => x.ToArray());
-        var pending = new Queue<(long Product, long Unit)[]>(groups.Keys.Chunk(20));
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
-
-        try
+        var prices = await pricing.ReadAsync(
+            mapped.Select(x => (x.RahkaranProductId!.Value, x.RahkaranUnitId!.Value)), ct);
+        foreach (var product in mapped)
         {
-            while (pending.TryDequeue(out var batch))
-            {
-                var result = await retail.CalculateAmountAsync(new RahkaranRetailDocument
-                {
-                    InventoryId = settings.SalesInventoryId.Value,
-                    SalesAreaId = settings.SalesAreaId.Value,
-                    CurrencyId = settings.SalesCurrencyId.Value,
-                    DocumentPatternId = options.RetailDocumentPatternId,
-                    DocumentType = options.RetailDocumentType,
-                    SettlementPolicyId = options.RetailSettlementPolicyId,
-                    Data = new RahkaranRetailDocumentData { LoyaltyProgramId = options.RetailLoyaltyProgramId },
-                    Items = batch.Select(key => new RahkaranRetailDocumentItem
-                    {
-                        InventoryId = settings.SalesInventoryId.Value,
-                        ProductId = key.Product,
-                        UnitId = key.Unit,
-                        Quantity = 1
-                    }).ToArray()
-                }, timeout.Token);
-
-                if (!result.Succeeded && result.HttpStatusCode != 200)
-                {
-                    ViewBag.RetailPriceWarning = "راهکاران پاسخ قابل استفاده‌ای برای دریافت قیمت نداد.";
-                    break;
-                }
-
-                // A rejected product or unit can prevent calculation for every item in the batch.
-                if (!result.Succeeded && batch.Length > 1)
-                {
-                    var middle = batch.Length / 2;
-                    pending.Enqueue(batch[..middle]);
-                    pending.Enqueue(batch[middle..]);
-                    continue;
-                }
-
-                foreach (var key in batch)
-                {
-                    var line = result.CalculatedItems.FirstOrDefault(x =>
-                        x.ProductId == key.Product && x.UnitId == key.Unit && x.Quantity == 1);
-                    foreach (var product in groups[key])
-                    {
-                        product.RetailUnitPrice = line?.Fee is > 0 ? line.Fee : null;
-                        product.RetailPriceChecked = true;
-                    }
-                }
-            }
+            product.RetailPriceChecked = prices.TryGetValue(
+                (product.RahkaranProductId!.Value, product.RahkaranUnitId!.Value), out var price);
+            product.RetailUnitPrice = price;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException ||
-            ex is OperationCanceledException && !ct.IsCancellationRequested)
-        {
-            logger.LogWarning("Rahkaran product prices could not be fully loaded ({ErrorType}).", ex.GetType().Name);
+
+        if (mapped.Any(x => !x.RetailPriceChecked))
             ViewBag.RetailPriceWarning = "دریافت بعضی قیمت‌ها از راهکاران کامل نشد. صفحه را دوباره بارگذاری کنید.";
-        }
     }
 
     [HttpGet]
