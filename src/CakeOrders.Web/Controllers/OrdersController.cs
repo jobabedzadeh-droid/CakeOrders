@@ -415,7 +415,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
                 "برای شعبه انتخاب‌شده کارگاه فعال «کیک‌سازی» تعریف نشده است.");
         }
 
-        var autoDepositAmount = Math.Round(Math.Max(0m, model.CalculatedTotal) * 0.5m, 0, MidpointRounding.AwayFromZero);
+        var employeeDiscount = await CalculateEmployeeDiscountAsync(selectedCustomer, model.CalculatedTotal, cancellationToken);
+        var finalAmount = model.CalculatedTotal - employeeDiscount;
+        var autoDepositAmount = Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
         model.RequestedDepositAmount = autoDepositAmount;
         ModelState.Remove(nameof(model.RequestedDepositAmount));
 
@@ -502,7 +504,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             DesignNotes = model.DesignNotes?.Trim(),
             SampleImagePath = sampleImagePath,
             PrintImagePath = printImagePath,
-            FinalAmount = model.CalculatedTotal,
+            Discount = employeeDiscount,
+            FinalAmount = finalAmount,
             RequestedDepositAmount = model.RequestedDepositAmount,
             DepositAmount = 0,
             ReferrerCode = model.ReferrerCode?.Trim(),
@@ -889,8 +892,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (order.Kind != OrderKind.BirthdayCake)
             return BadRequest("این سفارش از نوع کیک تولد نیست.");
 
+        var discount = EmployeeOrderDiscount.Calculate(model.CalculatedTotal, order.Discount > 0);
+        var finalAmount = model.CalculatedTotal - discount;
         // مبلغ نهایی باید حداقل برابر مجموع پرداخت‌های موفق باشد.
-        if (model.CalculatedTotal < order.PaidAmount)
+        if (finalAmount < order.PaidAmount)
         {
             ModelState.AddModelError(
                 nameof(model.PricePerKg),
@@ -899,7 +904,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         // بیعانه درخواستی باید حداقل برابر بیعانه پرداخت‌شده و حداکثر برابر مبلغ نهایی باشد.
         if (model.RequestedDepositAmount < order.DepositAmount ||
-            model.RequestedDepositAmount > model.CalculatedTotal)
+            model.RequestedDepositAmount > finalAmount)
         {
             ModelState.AddModelError(
                 nameof(model.RequestedDepositAmount),
@@ -1026,7 +1031,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         }
 
         // هزینه‌ها و پرداخت
-        AddChangeLog("مبلغ نهایی", order.FinalAmount, model.CalculatedTotal);
+        AddChangeLog("مبلغ نهایی", order.FinalAmount, finalAmount);
         AddChangeLog("بیعانه درخواستی", order.RequestedDepositAmount, model.RequestedDepositAmount);
         AddChangeLog("کد معرف", order.ReferrerCode, model.ReferrerCode?.Trim());
 
@@ -1060,7 +1065,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (newPrintImagePath is not null)
             order.PrintImagePath = newPrintImagePath;
 
-        order.FinalAmount = model.CalculatedTotal;
+        order.Discount = discount;
+        order.FinalAmount = finalAmount;
         order.RequestedDepositAmount = model.RequestedDepositAmount;
 
         order.ReferrerCode = model.ReferrerCode?.Trim();
@@ -1192,7 +1198,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             allowedInactiveWorkshopIds: null,
             cancellationToken);
 
-        var finalAmount = orderItems.Sum(x => x.LineTotal);
+        var gross = orderItems.Sum(x => x.LineTotal);
+        var employeeDiscount = await CalculateEmployeeDiscountAsync(selectedCustomer, gross, cancellationToken);
+        model.HasEmployeeDiscount = employeeDiscount > 0;
+        var finalAmount = gross - employeeDiscount;
         var autoDepositAmount = Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
         model.RequestedDepositAmount = autoDepositAmount;
         ModelState.Remove(nameof(model.RequestedDepositAmount));
@@ -1224,6 +1233,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             RequestedWeightKg = Math.Round(orderItems.Sum(x => x.EstimatedWeightKg ?? (x.Unit == ProductUnit.Kilogram ? x.Quantity : 0m)), 2, MidpointRounding.AwayFromZero),
             PricePerKg = 0m,
             DesignNotes = string.IsNullOrWhiteSpace(model.DesignNotes) ? null : model.DesignNotes.Trim(),
+            Discount = employeeDiscount,
             FinalAmount = finalAmount,
             RequestedDepositAmount = autoDepositAmount,
             DepositAmount = 0m,
@@ -1318,6 +1328,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             DeliveryAt = DateTime.SpecifyKind(order.DeliveryAt, DateTimeKind.Utc).ToLocalTime(),
             DesignNotes = order.DesignNotes,
             RequestedDepositAmount = order.RequestedDepositAmount,
+            HasEmployeeDiscount = order.Discount > 0,
             ReferrerCode = order.ReferrerCode,
             ExistingDepositAmount = order.DepositAmount,
             ExistingPaidAmount = order.PaidAmount,
@@ -1396,7 +1407,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             existingWorkshopIds,
             cancellationToken);
 
-        var finalAmount = newOrderItems.Sum(x => x.LineTotal);
+        var gross = newOrderItems.Sum(x => x.LineTotal);
+        model.HasEmployeeDiscount = order.Discount > 0;
+        var discount = EmployeeOrderDiscount.Calculate(gross, model.HasEmployeeDiscount);
+        var finalAmount = gross - discount;
         if (finalAmount < order.PaidAmount)
         {
             ModelState.AddModelError(string.Empty,
@@ -1458,6 +1472,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         order.DesignNotes = string.IsNullOrWhiteSpace(model.DesignNotes) ? null : model.DesignNotes.Trim();
         order.RequestedWeightKg = Math.Round(newOrderItems.Sum(x => x.EstimatedWeightKg ?? (x.Unit == ProductUnit.Kilogram ? x.Quantity : 0m)), 2, MidpointRounding.AwayFromZero);
         order.FinalAmount = finalAmount;
+        order.Discount = discount;
         order.RequestedDepositAmount = effectiveDeposit;
         order.ReferrerCode = string.IsNullOrWhiteSpace(model.ReferrerCode) ? null : model.ReferrerCode.Trim();
         order.ReferrerId = referrerId;
@@ -2028,6 +2043,17 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         await db.SaveChangesAsync(cancellationToken);
         TempData["Success"] = "سفارش دوباره در صف ارسال به راهکاران قرار گرفت و ظرف چند ثانیه پردازش می‌شود.";
         return RedirectToAction(nameof(Details), new { id });
+    }
+
+    private async Task<decimal> CalculateEmployeeDiscountAsync(Customer? customer, decimal gross,
+        CancellationToken cancellationToken)
+    {
+        if (customer is null || !CustomerPhoneNormalizer.TryNormalize(customer.Phone, out var mobile))
+            return 0m;
+
+        var matches = await db.Referrers.CountAsync(
+            employee => employee.IsActive && employee.EmployeeMobile == mobile, cancellationToken);
+        return EmployeeOrderDiscount.Calculate(gross, matches == 1);
     }
 
     private async Task<long?> GetCurrentWorkshopIdAsync(CancellationToken cancellationToken)

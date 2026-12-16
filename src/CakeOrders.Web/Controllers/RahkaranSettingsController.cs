@@ -1,3 +1,4 @@
+using CakeOrders.Web.Services;
 using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
 using CakeOrders.Infrastructure.Rahkaran;
@@ -123,12 +124,17 @@ public sealed class RahkaranSettingsController(
                 referrersByCode.Count);
 
             phase = "به‌روزرسانی اطلاعات کارکنان";
+            var employeeCodes = employees.Select(x => x.Code!.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var existing in referrersByCode.Values.Where(x => !employeeCodes.Contains(x.Code)))
+                existing.EmployeeMobile = null;
             var addedCount = 0;
             var updatedCount = 0;
 
             foreach (var employee in employees)
             {
                 var code = employee.Code!.Trim();
+                var mobile = CustomerPhoneNormalizer.TryNormalize(employee.Mobile, out var normalizedMobile)
+                    ? normalizedMobile : null;
                 var firstName = employee.FirstName?.Trim() ?? string.Empty;
                 var lastName = employee.LastName?.Trim() ?? string.Empty;
 
@@ -144,6 +150,7 @@ public sealed class RahkaranSettingsController(
                     referrer = new Referrer
                     {
                         Code = code,
+                        EmployeeMobile = mobile,
                         FirstName = firstName,
                         LastName = lastName,
                         IsActive = true
@@ -155,6 +162,7 @@ public sealed class RahkaranSettingsController(
                 }
                 else
                 {
+                    referrer.EmployeeMobile = mobile;
                     referrer.FirstName = firstName;
                     referrer.LastName = lastName;
                     referrer.IsActive = true;

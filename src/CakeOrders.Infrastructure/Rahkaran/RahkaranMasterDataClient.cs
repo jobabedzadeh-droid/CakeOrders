@@ -462,6 +462,9 @@ public sealed class RahkaranMasterDataClient(HttpClient httpClient) : IRahkaranM
 
 public sealed class RahkaranEmployeeDto
 {
+    [JsonPropertyName("Mobile")]
+    public string? Mobile { get; init; }
+
     [JsonPropertyName("EmployeeId"), JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public long? EmployeeId { get; init; }
 

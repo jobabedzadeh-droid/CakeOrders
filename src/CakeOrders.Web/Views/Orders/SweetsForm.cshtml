@@ -186,6 +186,7 @@
             <div class="field">
                 <label asp-for="RequestedDepositAmount">مبلغ بیعانه درخواستی (۵۰٪ خودکار)</label>
                 <input asp-for="RequestedDepositAmount" data-money type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
+                <small id="employeeDiscountHint" hidden></small>
                 <small id="autoDepositHint">
                     مبلغ کل: <strong id="calculatedTotalDisplay">@Model.CalculatedTotal.ToString("N0")</strong> · بیعانه به‌صورت خودکار ۵۰٪ مبلغ کل محاسبه می‌شود.
                     @if (isEdit && Model.ExistingDepositAmount > 0)
@@ -362,6 +363,8 @@
     const tbody = document.getElementById('sweetsItemsBody');
     const depositInput = document.getElementById('RequestedDepositAmount');
     const calculatedTotalDisplay = document.getElementById('calculatedTotalDisplay');
+    const employeeDiscountHint = document.getElementById('employeeDiscountHint');
+    let employeeCustomer = @(Model.HasEmployeeDiscount ? "true" : "false");
 
     const summaryRowCount = document.getElementById('summaryRowCount');
     const summaryTotalPieces = document.getElementById('summaryTotalPieces');
@@ -564,6 +567,10 @@
         summaryRowCount.textContent = `${fmtInt(activeRows)} قلم`;
         summaryTotalPieces.textContent = `${fmtDec(totalPieces, 0)} عدد`;
         summaryTotalKg.textContent = `${fmtDec(totalKg, 3)} کیلوگرم`;
+        const discount = employeeCustomer ? Math.round(grandTotal * 0.05) : 0;
+        grandTotal -= discount;
+        employeeDiscountHint.hidden = !employeeCustomer;
+        employeeDiscountHint.textContent = employeeCustomer ? `تخفیف همکار (۵٪) ${fmtInt(discount)} ریال` : '';
         summaryGrandTotal.textContent = `${fmtInt(grandTotal)} ریال`;
         calculatedTotalDisplay.textContent = fmtInt(grandTotal);
 
@@ -914,6 +921,8 @@
         }
 
         function clearSelectedCustomer() {
+            employeeCustomer = false;
+            updateTotals();
             customerIdInput.value = '';
             customerNameInput.value = '';
             customerDisplayFirstName.value = '';
@@ -921,6 +930,8 @@
         }
 
         function selectCustomer(customer) {
+            employeeCustomer = customer.isEmployee === true;
+            updateTotals();
             customerIdInput.value = customer.id;
             customerNameInput.value = customer.fullName;
             phoneInput.value = customer.phone || '';

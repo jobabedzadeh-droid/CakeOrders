@@ -329,6 +329,7 @@ public sealed class RahkaranRetailSalesOrderClient(
                 currencyId = Number(order, "CurrencyRef"),
                 salesAreaId = Number(order, "SalesAreaRef"),
                 settlementPolicyId = Number(item, "SettlementPolicyRef"),
+                netPrice = Number(item, "NetPrice"),
                 fee = Number(item, "RoundedFee") ?? Number(item, "OriginalFee")
             }).ToArray();
         return JsonSerializer.SerializeToElement(new { orderStatus = Number(order, "Status"), items = rows });

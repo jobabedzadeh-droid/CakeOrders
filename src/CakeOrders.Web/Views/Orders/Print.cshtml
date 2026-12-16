@@ -193,6 +193,10 @@
                 بیعانه : @PersianDateTime.ToPersianDigits(order.DepositAmount.ToString("N0")) ریال
             </div>
             <div class="financial-mini">
+                @if (order.Discount > 0)
+                {
+                    <span>تخفیف همکار (۵٪) <strong>@PersianDateTime.ToPersianDigits(order.Discount.ToString("N0")) ریال</strong></span>
+                }
                 <span>جمع کل سفارش: <strong>@PersianDateTime.ToPersianDigits(order.FinalAmount.ToString("N0")) ریال</strong></span>
                 <span>دریافتی کل: <strong>@PersianDateTime.ToPersianDigits(order.PaidAmount.ToString("N0")) ریال</strong></span>
                 <span>مانده: <strong>@PersianDateTime.ToPersianDigits(order.RemainingAmount.ToString("N0")) ریال</strong></span>

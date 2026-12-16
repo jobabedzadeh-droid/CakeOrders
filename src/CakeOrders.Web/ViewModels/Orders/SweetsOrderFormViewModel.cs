@@ -56,6 +56,9 @@ public sealed class SweetsOrderFormViewModel
 
     public decimal ExistingPaidAmount { get; set; }
 
+    [Microsoft.AspNetCore.Mvc.ModelBinding.BindNever]
+    public bool HasEmployeeDiscount { get; set; }
+
     public List<SweetsOrderItemInputViewModel> Items { get; set; } = new();
 
     public List<SelectListItem> ProductionBranches { get; set; } = new();

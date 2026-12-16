@@ -142,6 +142,8 @@ public sealed class CakeOrdersDbContext(DbContextOptions<CakeOrdersDbContext> op
             entity.Property(x => x.FirstName).HasMaxLength(100).IsRequired();
             entity.Property(x => x.LastName).HasMaxLength(100).IsRequired();
             entity.HasIndex(x => x.Code).IsUnique();
+            entity.Property(x => x.EmployeeMobile).HasMaxLength(11);
+            entity.HasIndex(x => x.EmployeeMobile);
             entity.HasMany(x => x.Orders)
                 .WithOne(x => x.Referrer)
                 .HasForeignKey(x => x.ReferrerId)

@@ -657,6 +657,7 @@ public sealed class CustomersController(
                 x.FirstName,
                 x.LastName,
                 x.Phone,
+                IsEmployee = db.Referrers.Count(e => e.IsActive && e.EmployeeMobile == x.NormalizedPhone) == 1,
                 IsRahkaranLinked = x.RahkaranCustomerId != null && x.RahkaranCustomerId != "",
                 HasRahkaranDLCode = x.RahkaranDLCode != null && x.RahkaranDLCode != ""
             })
@@ -670,7 +671,9 @@ public sealed class CustomersController(
                 x.FirstName,
                 x.LastName,
                 x.Phone,
+
                 FullName = (x.FirstName + " " + x.LastName).Trim(),
+                x.IsEmployee,
                 x.IsRahkaranLinked,
                 x.HasRahkaranDLCode
             })
@@ -712,6 +715,7 @@ public sealed class CustomersController(
                 x.FirstName,
                 x.LastName,
                 x.Phone,
+                IsEmployee = db.Referrers.Count(e => e.IsActive && e.EmployeeMobile == x.NormalizedPhone) == 1,
                 x.IsActive,
                 IsRahkaranLinked = x.RahkaranCustomerId != null && x.RahkaranCustomerId != "",
                 HasRahkaranDLCode = x.RahkaranDLCode != null && x.RahkaranDLCode != ""
@@ -733,6 +737,7 @@ public sealed class CustomersController(
                 customer.FirstName,
                 customer.LastName,
                 customer.Phone,
+                customer.IsEmployee,
                 customer.IsRahkaranLinked,
                 customer.HasRahkaranDLCode,
                 FullName = (customer.FirstName + " " + customer.LastName).Trim()
@@ -836,7 +841,8 @@ public sealed class CustomersController(
         {
             success = true,
             alreadyExists = !isNew,
-            customer = ToCustomerResponse(customer)
+            customer = ToCustomerResponse(customer, await db.Referrers.CountAsync(
+                e => e.IsActive && e.EmployeeMobile == customer.NormalizedPhone, cancellationToken) == 1)
         });
     }
 
@@ -1206,12 +1212,13 @@ public sealed class CustomersController(
             .AnyAsync(x => x.Id == userId && x.IsActive && x.WorkshopId != null, cancellationToken);
     }
 
-    private static object ToCustomerResponse(Customer customer) => new
+    private static object ToCustomerResponse(Customer customer, bool isEmployee) => new
     {
         customer.Id,
         customer.FirstName,
         customer.LastName,
         customer.Phone,
+        IsEmployee = isEmployee,
         IsRahkaranLinked = !string.IsNullOrWhiteSpace(customer.RahkaranCustomerId),
         HasRahkaranDLCode = !string.IsNullOrWhiteSpace(customer.RahkaranDLCode),
         FullName = customer.FullName

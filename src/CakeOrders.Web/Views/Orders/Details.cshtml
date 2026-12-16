@@ -248,6 +248,10 @@
         }
         <div><small>زمان ثبت</small><b>@PersianDateTime.FormatUtc(Model.CreatedAtUtc)</b></div>
         <div><small>زمان تحویل</small><b>@PersianDateTime.FormatUtc(Model.DeliveryAt)</b></div>
+        @if (Model.Discount > 0)
+        {
+            <div><small>تخفیف همکار (۵٪)</small><b>@Model.Discount.ToString("N0") ریال</b></div>
+        }
         <div><small>مبلغ نهایی</small><b>@Model.FinalAmount.ToString("N0")</b></div>
         <div><small>بیعانه پرداخت‌شده</small><b>@Model.DepositAmount.ToString("N0")</b></div>
         <div><small>جمع کل پرداختی</small><b>@Model.PaidAmount.ToString("N0")</b></div>

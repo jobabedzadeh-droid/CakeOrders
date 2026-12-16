@@ -380,6 +380,13 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             paymentCount = request.Payments.Count
         });
 
+        if (order.Discount > 0)
+        {
+            var calculated = await retailClient.CalculateAmountAsync(document, ct);
+            if (!calculated.Succeeded || calculated.NetPrice != order.FinalAmount)
+                throw new InvalidOperationException("قیمت خالص راهکاران با مبلغ سفارش پس از تخفیف همکار مطابقت ندارد.");
+        }
+
         var result = await retailClient.SaveSalesOrderAsync(request, ct);
         developmentLog.Write("retail.sales.response", order.Id, entry.Id, new
         {
@@ -483,7 +490,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
                     Quantity = order.RequestedWeightKg,
                     UnitId = unitId!.Value,
                     Fee = order.PricePerKg,
-                    Price = order.FinalAmount,
+                    Price = order.FinalAmount + order.Discount,
                     Policies = []
                 }
             ]

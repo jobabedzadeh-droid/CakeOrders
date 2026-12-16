@@ -53,6 +53,7 @@
         <div class="field">
             <label asp-for="RequestedDepositAmount">مبلغ بیعانه درخواستی (۵۰٪ خودکار)</label>
             <input asp-for="RequestedDepositAmount" data-money type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
+            <small id="employeeDiscountHint" hidden></small>
             <small id="autoDepositHint">مبلغ کل: <strong id="calculatedTotalDisplay">@Model.CalculatedTotal.ToString("N0")</strong> · بیعانه به‌صورت خودکار ۵۰٪ مبلغ کل محاسبه می‌شود و امکان تغییر ندارد.</small>
             <span asp-validation-for="RequestedDepositAmount"></span>
         </div>
@@ -148,11 +149,18 @@ body.customer-modal-open { overflow:hidden; }
     const pricePerKgInput = document.getElementById('PricePerKg');
     const depositInput = document.getElementById('RequestedDepositAmount');
     const calculatedTotalDisplay = document.getElementById('calculatedTotalDisplay');
+    let employeeCustomer = false;
+    const employeeDiscountHint = document.getElementById('employeeDiscountHint');
     function syncAutoDepositAmount() {
         if (!weightInput || !pricePerKgInput || !depositInput) return;
         const weight = parseFloat(weightInput.value) || 0;
         const price = Number(MoneyInputs.getValue(pricePerKgInput)) || 0;
-        const total = Math.max(0, weight * price);
+        const gross = Math.max(0, weight * price);
+        const discount = employeeCustomer ? Math.round(gross * 0.05) : 0;
+        const total = gross - discount;
+        employeeDiscountHint.hidden = !employeeCustomer;
+        employeeDiscountHint.textContent = employeeCustomer
+            ? `تخفیف همکار (۵٪) ${discount.toLocaleString('fa-IR')} ریال` : '';
         const half = Math.round(total * 0.5);
         MoneyInputs.setValue(depositInput, half);
         if (calculatedTotalDisplay) {
@@ -349,6 +357,8 @@ body.customer-modal-open { overflow:hidden; }
     });
 
     function clearSelectedCustomer() {
+        employeeCustomer = false;
+        syncAutoDepositAmount();
         customerIdInput.value = '';
         customerNameInput.value = '';
         customerFirstNameInput.value = '';
@@ -358,6 +368,8 @@ body.customer-modal-open { overflow:hidden; }
     }
 
     function selectCustomer(customer) {
+        employeeCustomer = customer.isEmployee === true;
+        syncAutoDepositAmount();
         customerIdInput.value = customer.id;
         customerNameInput.value = customer.fullName;
         customerFirstNameInput.value = customer.firstName;

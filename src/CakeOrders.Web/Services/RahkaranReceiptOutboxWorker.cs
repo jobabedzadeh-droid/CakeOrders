@@ -573,6 +573,7 @@ public sealed class RahkaranReceiptOutboxWorker(
                 currencyId = InvoiceNumber(x, "currencyId"),
                 salesAreaId = InvoiceNumber(x, "salesAreaId"),
                 settlementPolicyId = InvoiceNumber(x, "settlementPolicyId"),
+                netPrice = InvoiceNumber(x, "netPrice"),
                 fee = InvoiceNumber(x, "fee")
             }).ToList();
         var first = lines.FirstOrDefault();
@@ -584,6 +585,12 @@ public sealed class RahkaranReceiptOutboxWorker(
             first.inventoryId is null or <= 0 || first.currencyId is null or <= 0)
             throw new InvalidOperationException("اقلام مانده با ارجاع‌های لازم برای همین سفارش در پاسخ راهکاران پیدا نشد.");
 
+        var useDiscountedFee = order.Discount > 0;
+        if (useDiscountedFee &&
+            (booking.NetPrice != order.FinalAmount || lines.Any(x => x.netPrice is null or < 0) ||
+             lines.Sum(x => x.netPrice) != order.FinalAmount))
+            throw new InvalidOperationException("قیمت خالص اقلام راهکاران با تخفیف ثبت‌شدهٔ سفارش تطبیق ندارد.");
+
         var document = new
         {
             id = 0, documentPatternId = _options.RetailInvoicePatternId, documentType = 1,
@@ -594,7 +601,9 @@ public sealed class RahkaranReceiptOutboxWorker(
             items = lines.Select(x => new
             {
                 id = 0, x.referenceId, referenceType = 1,
-                x.productId, x.unitId, x.quantity, x.inventoryId, x.fee, price = x.quantity * x.fee,
+                x.productId, x.unitId, x.quantity, x.inventoryId,
+                fee = useDiscountedFee ? Math.Round(x.netPrice!.Value / x.quantity!.Value, 6, MidpointRounding.AwayFromZero) : x.fee,
+                price = useDiscountedFee ? x.netPrice : x.quantity * x.fee,
                 policies = Array.Empty<object>(), toppings = Array.Empty<object>()
             }).ToArray()
         };
