@@ -1,0 +1,14 @@
+@inject CakeOrders.Web.Services.IUserPermissionService PermissionService
+@{
+    var perms = await PermissionService.GetCurrentAsync();
+    var activeAction = ViewContext.RouteData.Values["action"]?.ToString() ?? "Index";
+}
+<div class="notif-tabs">
+    <a asp-action="Index" class="notif-tab @(activeAction == "Index" ? "is-active" : "")">اعلان‌های من</a>
+    @if (perms.CanManageSettings)
+    {
+        <a asp-action="Schedules" class="notif-tab @(activeAction is "Schedules" or "CreateSchedule" or "EditSchedule" ? "is-active" : "")">زمان‌بندی‌های اعلان</a>
+        <a asp-action="SmsSettings" class="notif-tab @(activeAction == "SmsSettings" ? "is-active" : "")">تنظیمات ملی‌پیامک و رویدادها</a>
+        <a asp-action="SmsLogs" class="notif-tab @(activeAction == "SmsLogs" ? "is-active" : "")">گزارش پیامک‌ها</a>
+    }
+</div>

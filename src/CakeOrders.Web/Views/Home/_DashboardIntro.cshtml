@@ -1,0 +1,17 @@
+@model string
+@using CakeOrders.Web.Helpers
+@{
+    var today = DateTime.Now;
+}
+<section class="dashboard-intro" aria-labelledby="dashboard-title">
+    <div class="dashboard-today">
+        <icon name="calendar" size="sm" />
+        <span>@PersianDateTime.FormatDayOfWeek(today) @PersianDateTime.FormatDate(today)</span>
+    </div>
+    <h1 id="dashboard-title">خوش آمدید، @Model</h1>
+    <p>سفارش‌های امروز، وضعیت تولید و برنامهٔ تحویل</p>
+    <div class="dashboard-intro-actions">
+        <a class="btn btn-primary" asp-controller="Orders" asp-action="Create"><icon name="plus" size="sm" />ثبت سفارش</a>
+        <a class="btn btn-light" asp-controller="Orders" asp-action="Index">مشاهدهٔ سفارش‌ها<icon name="arrow-left" size="sm" /></a>
+    </div>
+</section>

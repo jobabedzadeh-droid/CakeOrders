@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace CakeOrders.Web.ViewModels.UserManagement;
 
@@ -25,4 +25,12 @@ public sealed class CreateUserViewModel
 
     [Required(ErrorMessage = "انتخاب نقش الزامی است.")]
     public string Role { get; set; } = "User";
+
+    // Specialist permissions (applicable when Role == "User")
+    public bool CanManuallyConfirmOrders { get; set; }
+    public bool CanCancelOrders { get; set; }
+    public bool CanEditOrders { get; set; } = true;
+    public bool CanViewReports { get; set; }
+    public bool CanManageCustomers { get; set; } = true;
+    public bool CanPrintOrderSlip { get; set; } = true;
 }

@@ -1,60 +1,63 @@
-﻿@model CakeOrders.Web.ViewModels.UserManagement.EditUserViewModel
-
+@model CakeOrders.Web.ViewModels.UserManagement.EditUserViewModel
+@using CakeOrders.Infrastructure.Identity
 @{
-    ViewData["Title"] = "ویرایش کاربر";
+    ViewData["Title"] = "ویرایش کاربر و دسترسی‌ها";
 }
 
 <div class="page-heading">
     <div>
-        <h1>ویرایش کاربر</h1>
-        <p>اطلاعات حساب کاربری را ویرایش کنید.</p>
+        <h1>ویرایش کاربر و دسترسی‌ها</h1>
+        <p>مشخصات و سطح دسترسی حساب کاربری را تنظیم کنید.</p>
     </div>
-
     <a asp-action="Index" class="btn btn-secondary">بازگشت</a>
 </div>
 
 <section class="form-panel">
     <form asp-action="Edit" method="post">
-
         @Html.AntiForgeryToken()
-
         <input asp-for="Id" type="hidden" />
-
-        <div asp-validation-summary="ModelOnly"
-             class="validation-summary"></div>
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
 
         <div class="form-grid">
-
             <div class="form-field">
-                <label asp-for="DisplayName"></label>
+                <label asp-for="DisplayName">نام و نام خانوادگی</label>
                 <input asp-for="DisplayName" />
                 <span asp-validation-for="DisplayName"></span>
             </div>
 
             <div class="form-field">
-                <label asp-for="UserName"></label>
-                <input asp-for="UserName" />
+                <label asp-for="UserName">نام کاربری</label>
+                <input asp-for="UserName" dir="ltr" />
                 <span asp-validation-for="UserName"></span>
             </div>
 
             <div class="form-field">
-                <label asp-for="Email"></label>
-                <input asp-for="Email" />
+                <label asp-for="Email">ایمیل</label>
+                <input asp-for="Email" dir="ltr" />
                 <span asp-validation-for="Email"></span>
             </div>
 
             <div class="form-field">
-                <label asp-for="PhoneNumber"></label>
-                <input asp-for="PhoneNumber" />
+                <label asp-for="PhoneNumber">شماره موبایل</label>
+                <input asp-for="PhoneNumber" dir="ltr" placeholder="09123456789" />
                 <span asp-validation-for="PhoneNumber"></span>
             </div>
 
             <div class="form-field">
                 <label asp-for="Role">نقش کاربر</label>
-                <select asp-for="Role">
-                    <option value="User">کاربر عملیاتی</option>
-                    <option value="Admin">مدیر سیستم</option>
-                </select>
+                @if (Model.CanChangeRole)
+                {
+                    <select asp-for="Role" id="roleSelect">
+                        <option value="@AppRoles.User">کارشناس سفارش</option>
+                        <option value="@AppRoles.OrderManager">مسئول سفارشات</option>
+                        <option value="@AppRoles.Admin">مدیر سیستم</option>
+                    </select>
+                }
+                else
+                {
+                    <input type="hidden" asp-for="Role" />
+                    <input type="text" value="کارشناس سفارش" readonly />
+                }
                 <span asp-validation-for="Role"></span>
             </div>
 
@@ -65,18 +68,62 @@
                     حساب فعال باشد
                 </label>
             </div>
-
         </div>
+
+        @if (Model.CanConfigureSpecialistPermissions)
+        {
+            <div id="specialistPermissionsBox" class="permissions-panel">
+                <h3>دسترسی‌های کارشناس سفارش</h3>
+                <p class="text-muted">این دسترسی‌ها فقط برای کارشناسان سفارش (غیر کارگاهی) قابل تنظیم است.</p>
+                <div class="permissions-grid">
+                    <label class="checkbox-field">
+                        <input asp-for="CanEditOrders" type="checkbox" />
+                        اجازه ویرایش سفارش‌ها
+                    </label>
+                    <label class="checkbox-field">
+                        <input asp-for="CanCancelOrders" type="checkbox" />
+                        اجازه لغو سفارش‌ها
+                    </label>
+                    <label class="checkbox-field">
+                        <input asp-for="CanPrintOrderSlip" type="checkbox" />
+                        اجازه چاپ برگه سفارش
+                    </label>
+                    <label class="checkbox-field">
+                        <input asp-for="CanManageCustomers" type="checkbox" />
+                        اجازه ثبت و مدیریت مشتریان
+                    </label>
+                    <label class="checkbox-field">
+                        <input asp-for="CanViewReports" type="checkbox" />
+                        اجازه مشاهده گزارش‌ها و خلاصه مالی
+                    </label>
+                    <label class="checkbox-field">
+                        <input asp-for="CanManuallyConfirmOrders" type="checkbox" />
+                        اجازه تأیید دستی سفارش‌ها
+                    </label>
+                </div>
+            </div>
+        }
 
         <div class="form-actions">
             <button type="submit" class="btn btn-primary">
                 ذخیره تغییرات
             </button>
         </div>
-
     </form>
 </section>
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    <script>
+        (function () {
+            const roleSelect = document.getElementById('roleSelect');
+            const box = document.getElementById('specialistPermissionsBox');
+            if (!roleSelect || !box) return;
+            function sync() {
+                box.style.display = roleSelect.value === 'User' ? '' : 'none';
+            }
+            roleSelect.addEventListener('change', sync);
+            sync();
+        })();
+    </script>
 }

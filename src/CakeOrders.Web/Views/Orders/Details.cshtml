@@ -3,17 +3,82 @@
 @using CakeOrders.Web.Helpers
 @{
     ViewData["Title"] = "جزئیات سفارش";
+    var isBirthdayCake = Model.Kind == OrderKind.BirthdayCake;
     var cake = Model.CakeType switch { CakeType.Cream => "خامه‌ای", CakeType.SemiFondant => "نیمه فوندانت", _ => "تمام فوندانت" };
+    var isWorkshopMember = ViewBag.IsWorkshopMember as bool? == true;
+    var perms = ViewBag.UserPermissions as CakeOrders.Web.Services.UserPermissionSnapshot;
+    var canEditOrders = perms?.CanEditOrders ?? false;
+    var canCancelOrders = perms?.CanCancelOrders ?? false;
+    var canPrintSlip = perms?.CanPrintOrderSlip ?? true;
+    var creatorName = ViewBag.CreatorDisplayName as string ?? "نامشخص";
+    var canCompleteRouting =
+        !isWorkshopMember &&
+        Model.Status == OrderStatus.PendingReview &&
+        ((Model.RequestedDepositAmount > 0 && Model.DepositAmount >= Model.RequestedDepositAmount) ||
+         (Model.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(Model.ReferrerCode)));
+    var statusText = Model.Status == OrderStatus.PendingReview && Model.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(Model.ReferrerCode)
+        ? "در انتظار ثبت کد معرف"
+        : Model.Status == OrderStatus.PendingReview && Model.RequestedDepositAmount == 0
+            ? "در انتظار ارجاع به کارگاه"
+            : Model.RequestedDepositAmount > Model.DepositAmount && Model.Status == OrderStatus.PendingReview
+                ? "در انتظار پرداخت بیعانه"
+                : GetStatusName(Model.Status);
+    var rahkaranOutbox = ViewBag.RahkaranSalesRequestOutbox as RahkaranSalesRequestOutbox;
+    var rahkaranSyncText = rahkaranOutbox?.Status switch
+    {
+        RahkaranSalesRequestSyncStatus.Pending => "در صف ارسال",
+        RahkaranSalesRequestSyncStatus.Processing => "در حال ارسال",
+        RahkaranSalesRequestSyncStatus.Succeeded => "با موفقیت ثبت شد",
+        RahkaranSalesRequestSyncStatus.NeedsReview => "نیازمند بررسی دستی",
+        _ => "ثبت نشده"
+    };
 }
-<div class="page-heading">
+<div class="page-heading order-detail-heading">
     <div>
         <h1>جزئیات سفارش</h1>
-        <p>شماره سفارش: <b>@Model.OrderNumber</b></p>
+        <div class="order-detail-meta">
+            <bdi dir="ltr" class="order-number-link">@Model.OrderNumber</bdi>
+            <span class="status order-status order-status--@Model.Status.ToString().ToLowerInvariant()">@statusText</span>
+        </div>
     </div>
     <a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a>
-    <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-primary">ویرایش سفارش</a>
-    <a asp-controller="OrderPayments" asp-action="Start" asp-route-orderId="@Model.Id" class="btn btn-primary">درخواست پرداخت کارت‌خوان</a>
-    <a asp-controller="OrderPayments" asp-action="History" asp-route-orderId="@Model.Id" class="btn btn-secondary">سوابق پرداخت</a>
+</div>
+
+<div class="order-detail-actions" aria-label="عملیات سفارش">
+    @if (canCompleteRouting)
+    {
+        <form asp-action="ConfirmAndRoute" method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-primary">
+                <icon name="check" size="sm" />
+                @(isBirthdayCake ? "تأیید و ارسال به کارگاه و راهکاران" : "تأیید و ارسال به کارگاه")
+            </button>
+        </form>
+    }
+    @if (!isWorkshopMember && Model.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) && Model.RemainingAmount > 0)
+    {
+        <a asp-controller="OrderPayments" asp-action="Checkout" asp-route-orderId="@Model.Id"
+           class="btn @(canCompleteRouting ? "btn-secondary" : "btn-primary")">
+            <icon name="credit-card" size="sm" />ثبت پرداخت
+        </a>
+    }
+    @if (!isWorkshopMember && canEditOrders)
+    {
+        <a asp-action="@(isBirthdayCake ? "Edit" : "EditSweets")" asp-route-id="@Model.Id" class="btn btn-secondary">ویرایش سفارش</a>
+    }
+    @if (canPrintSlip || isWorkshopMember)
+    {
+        <a asp-action="Print" asp-route-id="@Model.Id" target="_blank" rel="noopener" class="btn btn-secondary">
+            <icon name="printer" size="sm" />چاپ برگه
+        </a>
+    }
+    @if (!isWorkshopMember)
+    {
+        <a asp-controller="OrderPayments" asp-action="History" asp-route-orderId="@Model.Id" class="btn btn-secondary">
+            <icon name="receipt-text" size="sm" />سوابق پرداخت
+        </a>
+    }
 </div>
 @if (TempData["Success"] is string message)
 {
@@ -23,27 +88,263 @@
 {
     <div class="alert-danger">@error</div>
 }
-<section class="form-panel">
+@if (TempData["Warning"] is string warning)
+{
+    <div class="alert-warning">@warning</div>
+}
+@if (Model.Status == OrderStatus.Cancelled)
+{
+    <div class="alert alert-danger" style="margin-bottom:16px;">
+        <strong>این سفارش لغو شده است.</strong>
+        @if (!string.IsNullOrWhiteSpace(Model.CancellationReason))
+        {
+            <span> — علت لغو: @Model.CancellationReason</span>
+        }
+    </div>
+}
+@{
+    var receiptOutboxes = ViewBag.RahkaranReceiptOutboxes as List<RahkaranReceiptOutbox>
+        ?? new List<RahkaranReceiptOutbox>();
+    string ReceiptStatusText(RahkaranReceiptSyncStatus status) => status switch
+    {
+        RahkaranReceiptSyncStatus.Pending => "در صف ارسال",
+        RahkaranReceiptSyncStatus.Processing => "در حال ارسال",
+        RahkaranReceiptSyncStatus.Succeeded => "با موفقیت ثبت شد",
+        RahkaranReceiptSyncStatus.NeedsReview => "نیازمند بررسی دستی",
+        _ => status.ToString()
+    };
+}
+
+@if (receiptOutboxes.Count > 0)
+{
+    <section class="form-panel">
+        <h2>رسیدهای مالی راهکاران</h2>
+        <p class="text-muted">هر پرداخت موفق ارسال‌شده به خزانه‌داری یا سفارش خرده‌فروشی راهکاران، یک رکورد پیگیری مستقل دارد.</p>
+        <div class="table-responsive">
+            <table data-list-page class="table">
+                <thead>
+                    <tr>
+                        <th>نوع</th>
+                        <th>منبع دریافت</th>
+                        <th>مبلغ (ریال)</th>
+                        <th>وضعیت</th>
+                        <th>شناسه سند راهکاران</th>
+                        <th>شماره سند</th>
+                        <th>توضیحات خطا</th>
+                        @if (User.IsInRole("Admin"))
+                        {
+                            <th>عملیات</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var receipt in receiptOutboxes)
+                    {
+                        <tr>
+                            <td>@(receipt.IsRetailInvoice ? "فاکتور و تسویه خرده‌فروشی" : receipt.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
+                            <td>@(receipt.Source == RahkaranReceiptSource.Cash ? "نقدی" : "کارت‌خوان")</td>
+                            <td>@receipt.Amount.ToString("N0")</td>
+                            <td>@ReceiptStatusText(receipt.Status)</td>
+                            <td>@(receipt.RemoteReceiptId ?? "—")</td>
+                            <td>@(receipt.RemoteReceiptNumber ?? "—")</td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(receipt.LastError))
+                                {
+                                    <button type="button" class="btn btn-light btn-sm receipt-error-button"
+                                            aria-haspopup="dialog" data-receipt-error="@receipt.LastError">مشاهدهٔ خطا</button>
+                                }
+                                else
+                                {
+                                    <span>—</span>
+                                }
+                            </td>
+                            @if (User.IsInRole("Admin"))
+                            {
+                                <td>
+                                    @if (receipt.Status == RahkaranReceiptSyncStatus.Pending)
+                                    {
+                                        <form asp-controller="RahkaranReceipts" asp-action="Dispatch" method="post"
+                                              onsubmit="return confirm('این رسید به‌صورت واقعی در راهکاران ثبت خواهد شد. ادامه می‌دهید؟');">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@receipt.Id" />
+                                            <input type="hidden" name="returnOrderId" value="@Model.Id" />
+                                            <button type="submit" class="btn btn-primary btn-sm">ارسال به راهکاران</button>
+                                        </form>
+                                    }
+                                    else if (receipt.Status == RahkaranReceiptSyncStatus.NeedsReview && !receipt.InvoiceSubmissionUncertain)
+                                    {
+                                        <form asp-controller="RahkaranReceipts" asp-action="Retry" method="post"
+                                              onsubmit="return confirm('آیا مطمئن هستید این رسید قبلاً در راهکاران ثبت نشده و می‌خواهید دوباره ارسال شود؟');">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@receipt.Id" />
+                                            <input type="hidden" name="returnOrderId" value="@Model.Id" />
+                                            <button type="submit" class="btn btn-primary btn-sm">بررسی و ارسال مجدد</button>
+                                        </form>
+                                    }
+                                    else if (receipt.Status == RahkaranReceiptSyncStatus.NeedsReview && receipt.InvoiceSubmissionUncertain)
+                                    {
+                                        @if (string.IsNullOrWhiteSpace(receipt.RemoteReceiptId) && string.IsNullOrWhiteSpace(receipt.RemoteReceiptNumber))
+                                        {
+                                            <form asp-controller="RahkaranReceipts" asp-action="Retry" method="post">
+                                                <input type="hidden" name="id" value="@receipt.Id" />
+                                                <input type="hidden" name="returnOrderId" value="@Model.Id" />
+                                                <label>
+                                                    <input type="checkbox" name="confirmedInvoiceAbsent" value="true" required />
+                                                    فهرست راهکاران را بررسی کردم و فاکتور این فروش ثبت نشده است.
+                                                </label>
+                                                <button type="submit" class="btn btn-primary btn-sm">ارسال مجدد فاکتور</button>
+                                            </form>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">فاکتور دارای شناسه یا شماره است. سند را در راهکاران بررسی کنید.</span>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+@if (rahkaranOutbox is null && ViewBag.CanQueueRetailSalesOrder is true && User.IsInRole("Admin") &&
+    Model.Kind == OrderKind.Sweets && string.IsNullOrWhiteSpace(Model.RahkaranSalesRequestId) &&
+    Model.Status is not (OrderStatus.PendingReview or OrderStatus.Cancelled or OrderStatus.Rejected) &&
+    Model.DepositAmount >= Model.RequestedDepositAmount)
+{
+    <section class="form-panel">
+        <h2>فروش مبنای فاکتور راهکاران</h2>
+        <form asp-action="RetryRahkaranSync" method="post">
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-primary">ارسال فروش به راهکاران</button>
+        </form>
+    </section>
+}
+
+@if (rahkaranOutbox is not null)
+{
+    <section class="form-panel">
+        <h2>همگام‌سازی درخواست فروش راهکاران</h2>
+        <div class="detail-grid">
+            <div><small>وضعیت همگام‌سازی</small><b>@rahkaranSyncText</b></div>
+            <div><small>شناسه درخواست فروش راهکاران</small><b>@(rahkaranOutbox.RemoteSalesRequestId ?? Model.RahkaranSalesRequestId ?? "—")</b></div>
+            <div><small>تعداد تلاش</small><b>@rahkaranOutbox.AttemptCount</b></div>
+            <div><small>آخرین تلاش</small><b>@(rahkaranOutbox.LastAttemptAtUtc.HasValue ? PersianDateTime.Format(rahkaranOutbox.LastAttemptAtUtc.Value) : "—")</b></div>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(rahkaranOutbox.LastError))
+        {
+            <div class="alert-danger mt-3">@rahkaranOutbox.LastError</div>
+        }
+        @if (rahkaranOutbox.Status == RahkaranSalesRequestSyncStatus.NeedsReview)
+        {
+            <p class="text-muted">برای جلوگیری از ایجاد درخواست فروش تکراری، ارسال خودکار مجدد انجام نمی‌شود. ابتدا وضعیت سند در راهکاران بررسی شود.</p>
+            @if (User.IsInRole("Admin"))
+            {
+                <form asp-action="RetryRahkaranSync" method="post" class="mt-3">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@Model.Id" />
+                    <div class="form-group">
+                        <label for="rahkaranCustomerId">شناسه مشتری راهکاران (اختیاری — مثال: 71)</label>
+                        <input id="rahkaranCustomerId" name="rahkaranCustomerId" type="number" min="1"
+                               value="@Model.RahkaranCustomerId" class="form-control" dir="ltr" />
+                    </div>
+                    <button type="submit" class="btn btn-primary"
+                            onclick="return confirm('آیا مطمئن هستید این سفارش قبلاً در راهکاران ثبت نشده و می‌خواهید دوباره ارسال شود؟');">
+                        ارسال مجدد به راهکاران
+                    </button>
+                </form>
+            }
+        }
+    </section>
+}
+<section class="form-panel order-detail-overview">
+    <h2>اطلاعات سفارش</h2>
     <div class="detail-grid">
         <div><small>مشتری</small><b>@(Model.CustomerName ?? "—")</b></div>
         <div><small>شماره تماس</small><b>@(Model.CustomerPhone ?? "—")</b></div>
-        <div><small>نوع کیک</small><b>@cake</b></div>
-        <div><small>وضعیت</small><b>@(Model.RequestedDepositAmount > Model.DepositAmount && Model.Status == OrderStatus.PendingReview ? "در انتظار پرداخت بیعانه" : Model.Status.ToString())</b></div>
-        <div><small>وزن</small><b>@Model.RequestedWeightKg.ToString("N1") کیلوگرم</b></div>
-        <div><small>قیمت هر کیلو</small><b>@Model.PricePerKg.ToString("N0")</b></div>
-        <div><small>زمان ثبت</small><b>@PersianDateTime.Format(Model.CreatedAtUtc)</b></div>
-        <div><small>زمان تحویل</small><b>@PersianDateTime.Format(Model.DeliveryAt)</b></div>
+        <div><small>نوع سفارش</small><b>@(isBirthdayCake ? "کیک تولد" : "شیرینی")</b></div>
+        @if (isBirthdayCake)
+        {
+            <div><small>نوع کیک</small><b>@cake</b></div>
+        }
+
+        @if (isBirthdayCake)
+        {
+            <div><small>وزن</small><b>@Model.RequestedWeightKg.ToString("N1") کیلوگرم</b></div>
+            <div><small>قیمت هر کیلو</small><b>@Model.PricePerKg.ToString("N0")</b></div>
+        }
+        <div><small>زمان ثبت</small><b>@PersianDateTime.FormatUtc(Model.CreatedAtUtc)</b></div>
+        <div><small>زمان تحویل</small><b>@PersianDateTime.FormatUtc(Model.DeliveryAt)</b></div>
+        @if (Model.Discount > 0)
+        {
+            <div><small>تخفیف همکار (۵٪)</small><b>@Model.Discount.ToString("N0") ریال</b></div>
+        }
         <div><small>مبلغ نهایی</small><b>@Model.FinalAmount.ToString("N0")</b></div>
         <div><small>بیعانه پرداخت‌شده</small><b>@Model.DepositAmount.ToString("N0")</b></div>
+        <div><small>جمع کل پرداختی</small><b>@Model.PaidAmount.ToString("N0")</b></div>
         <div><small>بیعانه درخواستی</small><b>@Model.RequestedDepositAmount.ToString("N0")</b></div>
         <div><small>وضعیت بیعانه</small><b>@(Model.RequestedDepositAmount <= 0 ? "بدون بیعانه" : Model.DepositAmount >= Model.RequestedDepositAmount ? "پرداخت کامل" : Model.DepositAmount > 0 ? "پرداخت ناقص" : "در انتظار پرداخت")</b></div>
         <div><small>مانده</small><b>@Model.RemainingAmount.ToString("N0")</b></div>
         <div><small>کانال</small><b>@(Model.Channel == OrderChannel.Online ? "آنلاین" : "حضوری")</b></div>
-        <div><small>قالب کیک</small><b>@(Model.MoldType ?? "—")</b></div>
-        <div><small>محل نوشته</small><b>@(Model.WritingLocation ?? "—")</b></div>
-        <div><small>متن روی کیک</small><b>@(Model.CakeText ?? "—")</b></div>
+        <div><small>ثبت‌کننده سفارش</small><b>@creatorName</b></div>
+        <div><small>معرف</small><b>@(Model.Referrer is not null ? $"{Model.Referrer.FirstName} {Model.Referrer.LastName} ({Model.Referrer.Code})" : !string.IsNullOrWhiteSpace(Model.ReferrerCode) ? Model.ReferrerCode : "—")</b></div>
+        @if (isBirthdayCake)
+        {
+            <div><small>قالب کیک</small><b>@(Model.MoldType ?? "—")</b></div>
+            <div><small>محل نوشته</small><b>@(Model.WritingLocation ?? "—")</b></div>
+            <div><small>متن روی کیک</small><b>@(Model.CakeText ?? "—")</b></div>
+        }
     </div>
-    @if (!string.IsNullOrWhiteSpace(Model.SampleImagePath) || !string.IsNullOrWhiteSpace(Model.PrintImagePath))
+    @if (!isBirthdayCake)
+    {
+        <hr />
+        <h3>اقلام سفارش شیرینی</h3>
+        @if (Model.Items.Any())
+        {
+            <div class="table-responsive">
+                <table data-list-page class="table">
+                    <thead>
+                        <tr>
+                            <th>محصول</th>
+                            <th>کارگاه</th>
+                            <th>تعداد درخواستی</th>
+                            <th>تعداد در کیلو</th>
+                            <th>مقدار / وزن نهایی</th>
+                            <th>قیمت واحد (ریال)</th>
+                            <th>جمع (ریال)</th>
+                            <th>توضیحات</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in Model.Items.OrderBy(x => x.Id))
+                        {
+                            <tr>
+                                <td><strong>@item.ProductName</strong></td>
+                                <td>@item.Workshop.Name</td>
+                                <td>@(item.RequestedPieces.HasValue ? $"{item.RequestedPieces.Value:0.##} عدد" : "—")</td>
+                                <td>@(item.PiecesPerKgSnapshot.HasValue ? $"{item.PiecesPerKgSnapshot.Value:0.##} عدد" : "—")</td>
+                                <td>@item.Quantity.ToString("0.###") @CakeOrders.Web.ViewModels.Orders.SweetsOrderFormViewModel.GetUnitLabel(item.Unit)</td>
+                                <td>@item.UnitPrice.ToString("N0")</td>
+                                <td><strong>@item.LineTotal.ToString("N0")</strong></td>
+                                <td>@(string.IsNullOrWhiteSpace(item.Notes) ? "—" : item.Notes)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            <p class="text-muted">هنوز قلمی برای این سفارش ثبت نشده است.</p>
+        }
+    }
+    @if (isBirthdayCake && (!string.IsNullOrWhiteSpace(Model.SampleImagePath) || !string.IsNullOrWhiteSpace(Model.PrintImagePath)))
     {
         <hr /><h3>تصاویر سفارش</h3><div class="order-image-grid">
         @if (!string.IsNullOrWhiteSpace(Model.SampleImagePath))
@@ -64,79 +365,32 @@
 }
 </section>
 
-@{
-    var allowedTransitions = Model.Status switch
-    {
-        OrderStatus.PendingReview => Model.RequestedDepositAmount > Model.DepositAmount
-            ? new[] { OrderStatus.Rejected, OrderStatus.Cancelled }
-            : new[] { OrderStatus.Confirmed, OrderStatus.Rejected, OrderStatus.Cancelled },
-        OrderStatus.Confirmed => new[]
-        {
-            OrderStatus.InProduction,
-            OrderStatus.Cancelled
-        },
-        OrderStatus.InProduction => new[]
-        {
-            OrderStatus.ReadyForDelivery,
-            OrderStatus.Cancelled
-        },
-        OrderStatus.ReadyForDelivery => new[]
-        {
-            OrderStatus.Delivered
-        },
-        _ => Array.Empty<OrderStatus>()
-    };
-}
 
-<section class="form-panel">
-    <h3>تغییر وضعیت سفارش</h3>
-
-    @if (allowedTransitions.Length > 0)
-    {
-        <form asp-action="UpdateStatus" method="post">
-            @Html.AntiForgeryToken()
-
-            <input type="hidden" name="OrderId" value="@Model.Id" />
-
-            <div class="form-group">
-                <label for="NewStatus">وضعیت جدید</label>
-                <select name="NewStatus" id="NewStatus" class="form-control" required>
-                    @foreach (var status in allowedTransitions)
-                    {
-                        <option value="@((int)status)">
-                            @GetStatusName(status)
-                        </option>
-                    }
-                </select>
-            </div>
-
-            <div class="form-group">
-                <label for="Note">توضیحات / دلیل تغییر وضعیت</label>
-                <textarea name="Note"
-                          id="Note"
-                          class="form-control"
-                          rows="3"
-                          maxlength="1000"
-                          placeholder="در صورت نیاز توضیحات را وارد کنید..."></textarea>
-            </div>
-
-            <button type="submit" class="btn btn-primary">
-                ثبت تغییر وضعیت
-            </button>
-        </form>
-    }
-    else
-    {
-        <p class="text-muted">
-            این سفارش در وضعیت نهایی قرار دارد و امکان تغییر وضعیت آن وجود ندارد.
-        </p>
-    }
-</section>
 @{
     var historyUserNames =
         ViewBag.StatusHistoryUserNames
         as Dictionary<string, string>
         ?? new Dictionary<string, string>();
+}
+@if (!isWorkshopMember && canCancelOrders && Model.Status is not (OrderStatus.Cancelled or OrderStatus.Delivered))
+{
+    <section class="form-panel cancel-order-panel">
+        <h2>لغو سفارش</h2>
+        <p class="text-muted">لغو سفارش، وضعیت سفارش و وظایف تولید فعال آن را لغو کرده و در صورت فعال بودن، پیامک و اعلان لغو ارسال می‌شود.</p>
+        <form asp-action="CancelOrder" method="post"
+              onsubmit="return confirm('آیا از لغو قطعی این سفارش مطمئن هستید؟');">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <div class="form-field">
+                <label for="cancelReason">دلیل لغو سفارش (الزامی)</label>
+                <input type="text" id="cancelReason" name="reason" required maxlength="1000"
+                       placeholder="مثال: درخواست حضوری مشتری، تغییر برنامه..." />
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-danger">تأیید و لغو سفارش</button>
+            </div>
+        </form>
+    </section>
 }
 <section class="form-panel">
     <h3>تاریخچه تغییرات وضعیت</h3>
@@ -144,7 +398,7 @@
     @if (Model.StatusHistory.Any())
     {
         <div class="table-responsive">
-            <table class="table">
+            <table data-list-page class="table">
                 <thead>
                     <tr>
                         <th>وضعیت قبلی</th>
@@ -156,7 +410,8 @@
                 </thead>
                 <tbody>
                     @foreach (var history in Model.StatusHistory
-                        .OrderByDescending(x => x.ChangedAtUtc))
+                        .OrderByDescending(x => x.ChangedAtUtc)
+                        .ThenByDescending(x => x.Id))
                     {
                         var changedByName =
                             history.ChangedByUserId != null &&
@@ -187,6 +442,90 @@
 </section>
 
 @{
+    var cashPayments = ViewBag.CashPayments as List<OrderCashPayment>
+        ?? new List<OrderCashPayment>();
+    var cashReceiverNames = ViewBag.CashReceiverNames as Dictionary<string, string>
+        ?? new Dictionary<string, string>();
+}
+<section class="form-panel">
+    <h3>سوابق پرداخت‌های ثبت‌شده دستی</h3>
+    @if (cashPayments.Any())
+    {
+        <div class="table-responsive">
+            <table data-list-page class="table">
+                <thead>
+                    <tr>
+                        <th>تاریخ و زمان</th>
+                        <th>نوع دریافت</th>
+                        <th>روش</th>
+                        <th>مبلغ (ریال)</th>
+                        <th>ثبت‌کننده</th>
+                        <th>شماره سند</th>
+                        <th>توضیحات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var cash in cashPayments)
+                    {
+                        <tr>
+                            <td>@PersianDateTime.Format(cash.ReceivedAtUtc)</td>
+                            <td>@(cash.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
+                            <td>@(cash.Method switch { ManualPaymentMethod.MobilePos => "کارت‌خوان سیار", ManualPaymentMethod.CardTransfer => "کارت‌به‌کارت", _ => "نقد" })</td>
+                            <td>@cash.Amount.ToString("N0")</td>
+                            <td>@(cashReceiverNames.TryGetValue(cash.ReceivedByUserId, out var receiverName) ? receiverName : "نامشخص")</td>
+                            <td>@(cash.ReceiptReference ?? "—")</td>
+                            <td>@(cash.Notes ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <p class="text-muted">هنوز دریافت نقدی برای این سفارش ثبت نشده است.</p>
+    }
+</section>
+
+@{
+    var posPayments = ViewBag.PosPayments as List<PaymentTransaction>
+        ?? new List<PaymentTransaction>();
+}
+@if (posPayments.Count > 0)
+{
+    <section class="form-panel">
+        <h3>سوابق پرداخت کارت‌خوان</h3>
+        <div class="table-responsive">
+            <table data-list-page class="table">
+                <thead>
+                    <tr>
+                        <th>تاریخ ثبت</th>
+                        <th>نوع پرداخت</th>
+                        <th>مبلغ (ریال)</th>
+                        <th>وضعیت</th>
+                        <th>شماره پیگیری</th>
+                        <th>توضیحات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var pos in posPayments)
+                    {
+                        <tr>
+                            <td>@PersianDateTime.Format(pos.CreatedAtUtc)</td>
+                            <td>@(pos.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
+                            <td>@pos.Amount.ToString("N0")</td>
+                            <td>@pos.Status</td>
+                            <td dir="ltr">@(pos.TraceNumber ?? "—")</td>
+                            <td>@(pos.ResponseMessage ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@{
     var orderChangeLogs =
         ViewBag.OrderChangeLogs as List<OrderChangeLog>
         ?? new List<OrderChangeLog>();
@@ -203,7 +542,7 @@
     @if (orderChangeLogs.Any())
     {
         <div class="table-responsive">
-            <table class="table">
+            <table data-list-page class="table">
                 <thead>
                     <tr>
                         <th>تاریخ و ساعت</th>
@@ -273,6 +612,7 @@
         {
             OrderStatus.PendingReview => "در انتظار بررسی",
             OrderStatus.Confirmed => "تأیید شده",
+            OrderStatus.SentToWorkshop => "ارسال‌شده به کارگاه",
             OrderStatus.Rejected => "رد شده",
             OrderStatus.InProduction => "در حال تولید",
             OrderStatus.ReadyForDelivery => "آماده تحویل",

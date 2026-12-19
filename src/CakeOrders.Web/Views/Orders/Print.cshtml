@@ -1,0 +1,238 @@
+@model CakeOrders.Web.ViewModels.Orders.OrderPrintViewModel
+@using CakeOrders.Domain.Entities
+@using CakeOrders.Web.Helpers
+@{
+    Layout = null;
+    var order = Model.Order;
+    var settings = Model.Settings;
+    var isBirthdayCake = order.Kind == OrderKind.BirthdayCake;
+    var localCreated = DateTime.SpecifyKind(order.CreatedAtUtc, DateTimeKind.Utc).ToLocalTime();
+    var localDelivery = DateTime.SpecifyKind(order.DeliveryAt, DateTimeKind.Utc).ToLocalTime();
+    var branchPart = order.ProductionBranch is not null ? $" ( شعبه {order.ProductionBranch.Name} )" : string.Empty;
+    var headerTitle = $"{settings.StoreTitle}{branchPart}";
+    var footerLines = (settings.FooterText ?? string.Empty)
+        .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    var createdStampText = PersianDateTime.Format(localCreated);
+    var deliveryDateText = PersianDateTime.FormatDate(localDelivery);
+    var deliveryDayText = PersianDateTime.FormatDayOfWeek(localDelivery);
+    var deliveryTimeText = PersianDateTime.ToPersianDigits(localDelivery.ToString("HH:mm"));
+    var cakeTypeText = order.CakeType switch
+    {
+        CakeType.Cream => "خامه‌ای",
+        CakeType.SemiFondant => "نیمه فوندانت",
+        _ => "تمام فوندانت"
+    };
+}
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>برگه سفارش @order.OrderNumber</title>
+    <link rel="stylesheet" href="~/css/order-print.css" asp-append-version="true" />
+</head>
+<body>
+    <div class="print-toolbar">
+        <a asp-action="Details" asp-route-id="@order.Id" class="toolbar-btn">بازگشت به جزئیات سفارش</a>
+        <button type="button" class="toolbar-btn primary" id="print-order">چاپ فاکتور</button>
+    </div>
+
+    <div class="slip-sheet">
+        <header class="slip-header">
+            <div class="slip-logo">
+                @if (!string.IsNullOrWhiteSpace(settings.LogoPath))
+                {
+                    <img src="@settings.LogoPath" alt="@settings.StoreTitle" />
+                }
+                else
+                {
+                    <div class="slip-logo-placeholder">@settings.StoreTitle</div>
+                }
+            </div>
+            <div class="slip-title-block">
+                <h1>@headerTitle</h1>
+                <div class="slip-kind">@(isBirthdayCake ? "فاکتور سفارش کیک تولد" : "فاکتور سفارش شیرینی")</div>
+            </div>
+            <div class="slip-order-no">
+                <small>شماره سفارش</small><bdi dir="ltr">@order.OrderNumber</bdi>
+            </div>
+        </header>
+
+        <div class="shaded-strip">
+            تاریخ و ساعت ثبت : @createdStampText
+        </div>
+
+        <div class="customer-row">
+            <div>نام مشتری : <strong>@(order.CustomerName ?? "—")</strong></div>
+            <div>شماره تماس مشتری : <strong dir="ltr">@(order.CustomerPhone ?? "—")</strong></div>
+        </div>
+
+        <div class="shaded-strip">
+            زمان تحویل : @deliveryDateText &nbsp;&nbsp; @deliveryDayText &nbsp;&nbsp; ساعت @deliveryTimeText
+        </div>
+
+        <h2 class="slip-section-title">@(isBirthdayCake ? "مشخصات کیک" : "اقلام سفارش")</h2>
+        @if (!isBirthdayCake)
+        {
+            <table class="slip-table">
+                <thead>
+                    <tr>
+                        <th style="width: 48px;">ردیف</th>
+                        <th>نام شیرینی</th>
+                        <th style="width: 80px;">تعداد</th>
+                        <th style="width: 90px;">وزن</th>
+                        <th style="width: 130px;">قیمت هر کیلو / واحد</th>
+                        <th>توضیحات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ var idx = 1; }
+                    @foreach (var item in order.Items.OrderBy(x => x.Id))
+                    {
+                        var qtyText = item.Unit == ProductUnit.Kilogram
+                            ? $"{PersianDateTime.ToPersianDigits(item.Quantity.ToString("0.###"))} کیلو"
+                            : "-----";
+                        var piecesText = item.RequestedPieces.HasValue
+                            ? PersianDateTime.ToPersianDigits(item.RequestedPieces.Value.ToString("0.##"))
+                            : (item.Unit == ProductUnit.Piece || item.Unit == ProductUnit.Box
+                                ? PersianDateTime.ToPersianDigits(item.Quantity.ToString("0.##"))
+                                : "-----");
+                        <tr>
+                            <td>@PersianDateTime.ToPersianDigits(idx.ToString())</td>
+                            <td>@item.ProductName</td>
+                            <td>@piecesText</td>
+                            <td>@qtyText</td>
+                            <td>@PersianDateTime.ToPersianDigits(item.UnitPrice.ToString("N0")) ریال</td>
+                            <td>@(string.IsNullOrWhiteSpace(item.Notes) ? "—" : item.Notes)</td>
+                        </tr>
+                        idx++;
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <table class="cake-specs-grid">
+                <tbody>
+                    <tr>
+                        <th>نوع کیک</th>
+                        <td>@cakeTypeText (@order.OrderType)</td>
+                        <th>وزن درخواستی</th>
+                        <td>@PersianDateTime.ToPersianDigits(order.RequestedWeightKg.ToString("0.##")) کیلوگرم</td>
+                    </tr>
+                    <tr>
+                        <th>قیمت هر کیلو</th>
+                        <td>@PersianDateTime.ToPersianDigits(order.PricePerKg.ToString("N0")) ریال</td>
+                        <th>فیلینگ</th>
+                        <td>
+                            @if (order.HasBananaFilling && order.HasWalnutFilling)
+                            {
+                                <text>موز و گردو</text>
+                            }
+                            else if (order.HasBananaFilling)
+                            {
+                                <text>موز</text>
+                            }
+                            else if (order.HasWalnutFilling)
+                            {
+                                <text>گردو</text>
+                            }
+                            else
+                            {
+                                <text>ندارد</text>
+                            }
+                        </td>
+                    </tr>
+                    <tr>
+                        <th>قالب کیک</th>
+                        <td>@(string.IsNullOrWhiteSpace(order.MoldType) ? "—" : order.MoldType)</td>
+                        <th>نوع چاپ / رنگ زمینه</th>
+                        <td>@(string.IsNullOrWhiteSpace(order.PrintType) ? "—" : order.PrintType) @(string.IsNullOrWhiteSpace(order.BackgroundColor) ? "" : $"/ {order.BackgroundColor}")</td>
+                    </tr>
+                    <tr>
+                        <th>محل نوشته</th>
+                        <td>@(string.IsNullOrWhiteSpace(order.WritingLocation) ? "—" : order.WritingLocation)</td>
+                        <th>متن روی کیک</th>
+                        <td>@(string.IsNullOrWhiteSpace(order.CakeText) ? "—" : order.CakeText)</td>
+                    </tr>
+                </tbody>
+            </table>
+        }
+
+        @if (isBirthdayCake && (!string.IsNullOrWhiteSpace(order.SampleImagePath) || !string.IsNullOrWhiteSpace(order.PrintImagePath)))
+        {
+            <section class="slip-artwork" aria-labelledby="slip-artwork-title">
+                <h2 class="slip-section-title" id="slip-artwork-title">تصاویر سفارش</h2>
+                <div class="slip-artwork-grid">
+                    @if (!string.IsNullOrWhiteSpace(order.SampleImagePath))
+                    {
+                        <figure><img src="@order.SampleImagePath" alt="تصویر نمونهٔ کیک تولد" /><figcaption>تصویر نمونهٔ کیک</figcaption></figure>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(order.PrintImagePath))
+                    {
+                        <figure><img src="@order.PrintImagePath" alt="طرح چاپی سفارش" /><figcaption>تصویر چاپی</figcaption></figure>
+                    }
+                </div>
+            </section>
+        }
+
+        <div class="notes-section">
+            <div class="notes-row">
+                <div class="notes-label">توضیحات</div>
+                <div class="notes-box">@(string.IsNullOrWhiteSpace(order.DesignNotes) ? "" : order.DesignNotes)</div>
+            </div>
+            <div class="notes-row">
+                <div class="notes-label">آدرس:</div>
+                <div class="address-box">@(Model.CustomerAddress ?? "")</div>
+            </div>
+        </div>
+
+        <h2 class="slip-section-title">خلاصهٔ پرداخت</h2>
+        <div class="deposit-wrap">
+            <div class="deposit-box">
+                بیعانه : @PersianDateTime.ToPersianDigits(order.DepositAmount.ToString("N0")) ریال
+            </div>
+            <div class="financial-mini">
+                @if (order.Discount > 0)
+                {
+                    <span>تخفیف همکار (۵٪) <strong>@PersianDateTime.ToPersianDigits(order.Discount.ToString("N0")) ریال</strong></span>
+                }
+                <span>جمع کل سفارش: <strong>@PersianDateTime.ToPersianDigits(order.FinalAmount.ToString("N0")) ریال</strong></span>
+                <span>دریافتی کل: <strong>@PersianDateTime.ToPersianDigits(order.PaidAmount.ToString("N0")) ریال</strong></span>
+                <span>مانده: <strong>@PersianDateTime.ToPersianDigits(order.RemainingAmount.ToString("N0")) ریال</strong></span>
+            </div>
+        </div>
+
+        @if (footerLines.Length > 0)
+        {
+            <div class="terms-block">
+                @foreach (var line in footerLines)
+                {
+                    <p>@line</p>
+                }
+            </div>
+        }
+
+        <div class="creator-row">
+            <div class="creator-box">
+                سفارش گیرنده : @Model.CreatorDisplayName
+            </div>
+        </div>
+
+        <footer class="slip-footer">
+            <span>تلفن : @(!string.IsNullOrWhiteSpace(settings.Phone) ? PersianDateTime.ToPersianDigits(settings.Phone) : "—")</span>
+            <span>شماره واتساپ : @(!string.IsNullOrWhiteSpace(settings.WhatsAppNumber) ? PersianDateTime.ToPersianDigits(settings.WhatsAppNumber) : "—")</span>
+            <span>آدرس : @(!string.IsNullOrWhiteSpace(settings.Address) ? settings.Address : "—")</span>
+        </footer>
+    </div>
+    <script>
+        document.getElementById('print-order').addEventListener('click', async event => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            await Promise.allSettled([...document.querySelectorAll('.slip-sheet img')].map(image => image.decode()));
+            button.disabled = false;
+            window.print();
+        });
+    </script>
+</body>
+</html>
