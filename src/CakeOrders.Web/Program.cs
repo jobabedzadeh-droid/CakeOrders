@@ -34,6 +34,10 @@ builder.Services.Configure<RahkaranOptions>(
     builder.Configuration.GetSection(RahkaranOptions.SectionName));
 
 builder.Services.AddSingleton<System.Net.CookieContainer>();
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<CakeOrders.Web.Services.RahkaranCredentialStore>();
+builder.Services.AddSingleton<IRahkaranCredentialSource>(services =>
+    services.GetRequiredService<CakeOrders.Web.Services.RahkaranCredentialStore>());
 builder.Services.AddSingleton<RahkaranAuthenticationSession>();
 builder.Services.AddTransient<RahkaranAuthenticationHandler>();
 

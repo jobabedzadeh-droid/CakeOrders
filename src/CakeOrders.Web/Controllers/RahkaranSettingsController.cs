@@ -16,6 +16,8 @@ public sealed class RahkaranSettingsController(
     CakeOrdersDbContext db,
     IRahkaranMasterDataClient rahkaran,
     IOptions<RahkaranOptions> options,
+    RahkaranCredentialStore credentialStore,
+    RahkaranAuthenticationSession authentication,
     ILogger<RahkaranSettingsController> logger) : Controller
 {
     [HttpGet]
@@ -59,8 +61,45 @@ public sealed class RahkaranSettingsController(
             RahkaranLinkedProductCount = await db.Products.CountAsync(x => x.RahkaranProductId != null, cancellationToken)
         };
 
+        try
+        {
+            ViewBag.RahkaranLoginUsername = credentialStore.ReadUsername() ?? options.Value.Username;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException)
+        {
+            ViewBag.RahkaranCredentialWarning = "اطلاعات ورود ذخیره‌شده قابل خواندن نیست. نام کاربری و رمز عبور را دوباره ذخیره کنید.";
+        }
+
         await LoadMasterDataAsync(model, cancellationToken);
         return View(model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveCredentials(string? username, string? password, CancellationToken cancellationToken)
+    {
+        username = username?.Trim();
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password) ||
+            username.Length > 256 || password.Length > 512)
+        {
+            TempData["Error"] = "نام کاربری و رمز عبور معتبر راهکاران را وارد کنید.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        try
+        {
+            await authentication.UpdateCredentialsAsync(() => credentialStore.Save(username, password), cancellationToken);
+            TempData["Success"] = "اطلاعات ورود راهکاران ذخیره شد. برای بررسی، «آزمایش ارتباط» را بزنید.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.Cryptography.CryptographicException)
+        {
+            logger.LogWarning("Could not save protected Rahkaran credentials ({ErrorType}).", ex.GetType().Name);
+            TempData["Error"] = "ذخیرهٔ اطلاعات ورود راهکاران ممکن نشد. دسترسی نوشتن اپ را بررسی کنید.";
+        }
+
+        return RedirectToAction(nameof(Index));
     }
 
     [HttpPost]

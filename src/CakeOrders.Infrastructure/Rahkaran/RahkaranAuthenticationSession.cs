@@ -33,14 +33,18 @@ public sealed class RahkaranAuthenticationSession : IDisposable
     private DateTimeOffset _authenticatedAtUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _cashierActivatedAtUtc = DateTimeOffset.MinValue;
 
+    private readonly IRahkaranCredentialSource? _credentialSource;
+
     public CookieContainer Cookies { get; }
 
     public RahkaranAuthenticationSession(
         CookieContainer cookies,
-        IOptions<RahkaranOptions> options)
+        IOptions<RahkaranOptions> options,
+        IRahkaranCredentialSource? credentialSource = null)
     {
         Cookies = cookies;
         _options = options.Value;
+        _credentialSource = credentialSource;
         var handler = new HttpClientHandler
         {
             CookieContainer = Cookies,
@@ -65,6 +69,9 @@ public sealed class RahkaranAuthenticationSession : IDisposable
                 return;
 
             var baseUri = ValidateConfiguration();
+            var (username, password) = _credentialSource?.Read() ?? (_options.Username, _options.Password);
+            if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+                throw new InvalidOperationException("Rahkaran credentials are not configured. Enter them in Rahkaran settings.");
 
             // Step 1: obtain a fresh server session and its RSA public key.
             using var sessionResponse = await _authenticationClient.GetAsync(
@@ -89,7 +96,7 @@ public sealed class RahkaranAuthenticationSession : IDisposable
                     Exponent = FromHexSafe(session.Rsa.E)
                 });
 
-                var plainText = session.Id + "**" + _options.Password;
+                var plainText = session.Id + "**" + password;
                 encryptedPassword = rsa.Encrypt(
                     Encoding.UTF8.GetBytes(plainText),
                     RSAEncryptionPadding.Pkcs1);
@@ -98,7 +105,7 @@ public sealed class RahkaranAuthenticationSession : IDisposable
             var loginPayload = new RahkaranLoginRequest
             {
                 SessionId = session.Id,
-                Username = _options.Username,
+                Username = username,
                 Password = Convert.ToHexString(encryptedPassword)
             };
 
@@ -193,11 +200,6 @@ public sealed class RahkaranAuthenticationSession : IDisposable
             throw new InvalidOperationException(
                 "Rahkaran access is disabled. Enable Rahkaran:MasterDataEnabled for read-only master data, or Rahkaran:Enabled only after validating financial integration.");
 
-        if (string.IsNullOrWhiteSpace(_options.Username) ||
-            string.IsNullOrWhiteSpace(_options.Password))
-            throw new InvalidOperationException(
-                "Rahkaran credentials are not configured. Set Rahkaran__Username and Rahkaran__Password as protected server environment variables.");
-
         if (!Uri.TryCreate(_options.ServiceBaseUrl, UriKind.Absolute, out var baseUri) ||
             (baseUri.Scheme != Uri.UriSchemeHttps && baseUri.Scheme != Uri.UriSchemeHttp))
             throw new InvalidOperationException("Rahkaran:ServiceBaseUrl is not a valid absolute HTTP(S) URL.");
@@ -245,6 +247,20 @@ public sealed class RahkaranAuthenticationSession : IDisposable
         }
 
         return trimmed;
+    }
+
+    public async Task UpdateCredentialsAsync(Action save, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            save();
+            Invalidate();
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public void Invalidate()

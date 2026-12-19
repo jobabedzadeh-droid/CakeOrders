@@ -28,6 +28,31 @@
 }
 
 <section class="form-panel">
+    <h2>اطلاعات ورود راهکاران</h2>
+    @if (ViewBag.RahkaranCredentialWarning is string credentialWarning)
+    {
+        <p role="alert">@credentialWarning</p>
+    }
+    <form asp-action="SaveCredentials" method="post">
+        <div class="form-grid">
+            <div class="field">
+                <label for="rahkaranUsername">نام کاربری راهکاران</label>
+                <input id="rahkaranUsername" name="username" value="@ViewBag.RahkaranLoginUsername"
+                       autocomplete="username" dir="ltr" maxlength="256" required />
+            </div>
+            <div class="field">
+                <label for="rahkaranPassword">رمز عبور راهکاران</label>
+                <input id="rahkaranPassword" name="password" type="password"
+                       autocomplete="new-password" dir="ltr" maxlength="512" required />
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">ذخیره اطلاعات ورود</button>
+        </div>
+    </form>
+</section>
+
+<section class="form-panel">
     <h2>فهرست کارکنان و کدهای معرف</h2>
     <p>
         فهرست کارکنان از سرویس منابع انسانی راهکاران دریافت و در جدول داخلی سامانه ذخیره می‌شود.
