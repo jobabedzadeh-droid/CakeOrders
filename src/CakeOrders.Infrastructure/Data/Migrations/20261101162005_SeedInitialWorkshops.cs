@@ -1,5 +1,4 @@
-﻿using System;
-using Microsoft.EntityFrameworkCore.Migrations;
+﻿using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -9,40 +8,26 @@ namespace CakeOrders.Infrastructure.Data.Migrations
     {
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            var createdAt = new DateTime(
-                2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
-
-            migrationBuilder.InsertData(
-                table: "Workshops",
-                columns: new[]
-                {
-                    "Id",
-                    "BranchId",
-                    "Name",
-                    "IsActive",
-                    "CreatedAtUtc"
-                },
-                values: new object[,]
-                {
-                    { 1L, 2L, "کیک‌سازی", true, createdAt },
-                    { 2L, 2L, "خشک‌کاری", true, createdAt },
-                    { 3L, 2L, "بیکری", true, createdAt },
-                    { 4L, 1L, "ترکاری", true, createdAt },
-                    { 5L, 1L, "خشک‌کاری", true, createdAt },
-                    { 6L, 1L, "دسرزنی", true, createdAt },
-                    { 7L, 1L, "کیک‌سازی", true, createdAt }
-                });
+            // Existing installations may already have the original branches.
+            // A fresh database lets the administrator configure its own branches and workshops.
+            migrationBuilder.Sql("""
+                INSERT INTO [Workshops] ([BranchId], [Name], [IsActive], [CreatedAtUtc])
+                SELECT seed.[BranchId], seed.[Name], 1, '2026-11-01T00:00:00'
+                FROM (VALUES
+                    (2, N'کیک‌سازی'), (2, N'خشک‌کاری'), (2, N'بیکری'),
+                    (1, N'ترکاری'), (1, N'خشک‌کاری'), (1, N'دسرزنی'), (1, N'کیک‌سازی')
+                ) AS seed ([BranchId], [Name])
+                INNER JOIN [Branches] AS branch ON branch.[Id] = seed.[BranchId]
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM [Workshops] AS workshop
+                    WHERE workshop.[BranchId] = seed.[BranchId] AND workshop.[Name] = seed.[Name]
+                );
+                """);
         }
 
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DeleteData(
-                table: "Workshops",
-                keyColumn: "Id",
-                keyValues: new object[]
-                {
-                    1L, 2L, 3L, 4L, 5L, 6L, 7L
-                });
+            // Preserve workshop configuration, including any rows used by orders.
         }
     }
 }
