@@ -15,11 +15,6 @@
 
 <partial name="_NotificationsNav" />
 
-@if (TempData["Success"] is string msg)
-{
-    <div class="alert alert-success">@msg</div>
-}
-
 <section class="form-panel">
     @if (Model.Count == 0)
     {

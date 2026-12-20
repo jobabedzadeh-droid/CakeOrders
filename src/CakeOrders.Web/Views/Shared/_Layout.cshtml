@@ -26,7 +26,7 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/workspace.css" asp-append-version="true" />
 </head>
-<body class="workspace-body" data-unread-url="@Url.Action("UnreadCount", "Notifications")">
+<body class="workspace-body" data-unread-url="@Url.Action("UnreadCount", "Notifications")" data-notification-recipient="@perms.UserId">
     <a class="skip-link" href="#workspace-content">رفتن به محتوای اصلی</a>
     <aside class="workspace-sidebar no-print" id="workspace-sidebar" aria-label="منوی سامانه">
         <div class="workspace-sidebar-header">
@@ -181,6 +181,7 @@
         <div class="content" id="workspace-content" tabindex="-1">@RenderBody()</div>
     </main>
 
+    <partial name="_ToastHost" />
     <script src="~/js/workspace.js" asp-append-version="true"></script>
     <script src="~/lib/jquery/jquery.min.js"></script>
     <script src="~/lib/persian-date/dist/persian-date.min.js"></script>

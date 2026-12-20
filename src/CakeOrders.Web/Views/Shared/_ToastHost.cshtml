@@ -1,0 +1,28 @@
+@{
+    var keys = new (string Key, string Tone)[]
+    {
+        ("Success", "success"), ("SuccessMessage", "success"),
+        ("Warning", "warning"), ("Error", "error"),
+        ("ErrorMessage", "error"), ("MenuLogoError", "error")
+    };
+    var errors = ViewData.ModelState.Values.SelectMany(entry => entry.Errors)
+        .Select(error => error.ErrorMessage).Where(message => !string.IsNullOrWhiteSpace(message))
+        .Distinct().ToArray();
+}
+<div id="app-toast-stack" class="app-toast-stack no-print" aria-label="پیام‌های سامانه">
+    @foreach (var (key, tone) in keys)
+    {
+        if (TempData[key] is string message && !string.IsNullOrWhiteSpace(message))
+        {
+            <div class="app-toast app-toast--@tone" data-toast-seed
+                 role="@(tone == "error" ? "alert" : "status")">@message</div>
+        }
+    }
+    @if (errors.Length > 0)
+    {
+        <div class="app-toast app-toast--error" data-toast-seed role="alert">
+            @string.Join(" • ", errors.Take(4))
+        </div>
+    }
+</div>
+<script src="~/js/toasts.js" asp-append-version="true"></script>

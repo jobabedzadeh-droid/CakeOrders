@@ -6,7 +6,6 @@
     <div><h1>مدیریت دستگاه‌های کارت‌خوان</h1><p>تنظیمات اتصال پایانه‌های سداد؛ فقط در اختیار مدیر سیستم</p></div>
     <a class="btn btn-primary" asp-action="Create">＋ افزودن دستگاه</a>
 </div>
-@if (TempData["Success"] is string message) { <div class="alert-success">@message</div> }
 <section class="table-panel">
 @if (Model.Count == 0)
 {

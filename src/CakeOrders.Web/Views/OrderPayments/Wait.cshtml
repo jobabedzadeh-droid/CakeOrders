@@ -13,11 +13,6 @@
     </div>
     <a class="btn btn-light" href="@ViewBag.CheckoutUrl">روش‌های پرداخت</a>
 </div>
-@if (TempData["Error"] is string errorMessage)
-{
-    <div class="alert-danger">@errorMessage</div>
-}
-
 <section class="form-panel" id="paymentStatusPanel"
          data-status-url="@ViewBag.StatusUrl">
     <div class="detail-grid">

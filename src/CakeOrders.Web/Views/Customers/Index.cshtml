@@ -44,15 +44,6 @@
     </div>
 </div>
 
-@if (TempData["Success"] is string successMessage)
-{
-    <div class="alert-success">@successMessage</div>
-}
-@if (TempData["Error"] is string errorMessage)
-{
-    <div class="alert-danger">@errorMessage</div>
-}
-
 <div class="cards" style="margin-bottom: 20px;">
     <div class="metric">
         <small>کل مشتریان</small>

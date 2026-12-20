@@ -13,15 +13,6 @@
 
 <partial name="_NotificationsNav" />
 
-@if (TempData["Success"] is string ok)
-{
-    <div class="alert alert-success">@ok</div>
-}
-@if (TempData["Error"] is string err)
-{
-    <div class="alert alert-danger">@err</div>
-}
-
 <section class="form-panel">
     <form asp-action="SmsSettings" method="post">
         @Html.AntiForgeryToken()

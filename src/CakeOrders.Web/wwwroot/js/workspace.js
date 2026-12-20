@@ -67,14 +67,32 @@
     });
 
     const badges = [...document.querySelectorAll('#navUnreadBadge, #topUnreadBadge')];
+    const notificationCursorKey = `cakeorders:notifications:${document.body.dataset.notificationRecipient}`;
+    let lastNotificationId;
+    try {
+        lastNotificationId = sessionStorage.getItem(notificationCursorKey);
+    } catch { /* Continue with an in-memory cursor. */ }
+
     async function refreshUnread() {
         try {
-            const response = await fetch(unreadUrl, {
+            const url = new URL(unreadUrl, location.origin);
+            if (lastNotificationId) url.searchParams.set('afterId', lastNotificationId);
+            const response = await fetch(url, {
                 credentials: 'same-origin'
             });
             if (!response.ok) return;
             const data = await response.json();
             const count = Number(data?.count || 0);
+            for (const notification of data.notifications || []) {
+                window.AppToast?.show(notification.message, {
+                    title: notification.title, url: notification.url
+                });
+                lastNotificationId = notification.id;
+            }
+            if (lastNotificationId) {
+                try { sessionStorage.setItem(notificationCursorKey, lastNotificationId); }
+                catch { /* Continue with an in-memory cursor. */ }
+            }
             badges.forEach(badge => {
                 badge.hidden = count <= 0;
                 badge.textContent = count > 99 ? '۹۹+' : count.toLocaleString('fa-IR');
@@ -86,6 +104,6 @@
     const unreadUrl = document.body.dataset.unreadUrl;
     if (badges.length && unreadUrl) {
         refreshUnread();
-        setInterval(refreshUnread, 60000);
+        setInterval(refreshUnread, 15000);
     }
 })();

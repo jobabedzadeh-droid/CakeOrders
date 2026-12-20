@@ -13,16 +13,6 @@
     <a asp-action="Create" class="btn btn-primary">＋ گروه جدید</a>
 </div>
 
-@if (TempData["Success"] is string success)
-{
-    <div class="alert alert-success">@success</div>
-}
-
-@if (TempData["Error"] is string error)
-{
-    <div class="alert alert-danger">@error</div>
-}
-
 <div class="card">
     <table data-list-filter class="table">
         <thead>

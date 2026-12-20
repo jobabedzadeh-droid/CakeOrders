@@ -12,16 +12,6 @@
     <a class="btn btn-primary" asp-action="Create">افزودن کارگاه</a>
 </div>
 
-@if (TempData["SuccessMessage"] is string successMessage)
-{
-    <div class="alert alert-success">@successMessage</div>
-}
-
-@if (TempData["ErrorMessage"] is string errorMessage)
-{
-    <div class="alert alert-danger">@errorMessage</div>
-}
-
 <section class="form-panel">
     <div class="table-responsive">
         <table data-list-filter class="data-table">

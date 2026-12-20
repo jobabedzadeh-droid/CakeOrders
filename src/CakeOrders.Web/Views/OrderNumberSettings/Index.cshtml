@@ -10,11 +10,6 @@
     </div>
 </div>
 
-@if (TempData["Success"] is string success)
-{
-    <div class="alert alert-success">@success</div>
-}
-
 <section class="form-panel">
     <form asp-action="Index" method="post">
         <div asp-validation-summary="ModelOnly" class="validation-summary"></div>

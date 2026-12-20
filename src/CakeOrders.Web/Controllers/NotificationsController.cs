@@ -42,17 +42,28 @@ public sealed class NotificationsController(
     }
 
     [HttpGet]
-    public async Task<IActionResult> UnreadCount(CancellationToken cancellationToken)
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> UnreadCount(long? afterId, CancellationToken cancellationToken)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(userId))
-            return Json(new { count = 0 });
+            return Challenge();
 
-        var count = await db.UserNotifications
-            .AsNoTracking()
-            .CountAsync(x => x.RecipientUserId == userId && x.ReadAtUtc == null, cancellationToken);
-
-        return Json(new { count });
+        var unread = db.UserNotifications.AsNoTracking()
+            .Where(x => x.RecipientUserId == userId && x.ReadAtUtc == null);
+        var count = await unread.CountAsync(cancellationToken);
+        var page = afterId.HasValue
+            ? unread.Where(x => x.Id > afterId.Value).OrderBy(x => x.Id).Take(5)
+            : unread.OrderByDescending(x => x.Id).Take(3);
+        var items = await page.Select(x => new { x.Id, x.Title, x.Message }).ToListAsync(cancellationToken);
+        var notifications = items.OrderBy(x => x.Id).Select(x => new
+        {
+            id = x.Id.ToString(CultureInfo.InvariantCulture),
+            x.Title,
+            x.Message,
+            url = Url.Action(nameof(Index))
+        });
+        return Json(new { count, notifications });
     }
 
     [HttpPost]

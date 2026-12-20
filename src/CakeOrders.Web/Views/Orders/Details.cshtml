@@ -103,18 +103,6 @@
         </a>
     }
 </div>
-@if (TempData["Success"] is string message)
-{
-    <div class="alert-success">@message</div>
-}
-@if (TempData["Error"] is string error)
-{
-    <div class="alert-danger">@error</div>
-}
-@if (TempData["Warning"] is string warning)
-{
-    <div class="alert-warning">@warning</div>
-}
 @if (Model.Status == OrderStatus.Cancelled)
 {
     <div class="alert alert-danger" style="margin-bottom:16px;">

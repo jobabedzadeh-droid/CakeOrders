@@ -11,11 +11,6 @@
     </div>
 </div>
 
-@if (TempData["Success"] is string success)
-{
-    <div class="alert alert-success">@success</div>
-}
-
 <section class="form-panel">
     <form asp-action="Index" method="post" enctype="multipart/form-data">
         @Html.AntiForgeryToken()
@@ -92,10 +87,6 @@
 
 <section class="form-panel">
     <h2>لوگوی منو</h2>
-    @if (TempData["MenuLogoError"] is string logoError)
-    {
-        <div class="alert-danger" role="alert">@logoError</div>
-    }
     <form asp-action="MenuLogo" method="post" enctype="multipart/form-data">
         <div class="form-field">
             <label for="menu-logo">تصویر منو (PNG، حداکثر ۲ مگابایت)</label>

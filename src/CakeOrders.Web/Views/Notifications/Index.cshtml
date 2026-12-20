@@ -24,11 +24,6 @@
 
 <partial name="_NotificationsNav" />
 
-@if (TempData["Success"] is string message)
-{
-    <div class="alert alert-success">@message</div>
-}
-
 @if (Model.Notifications.Count == 0)
 {
     <div class="empty-state">

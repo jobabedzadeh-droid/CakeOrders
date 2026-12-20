@@ -12,16 +12,6 @@
     <a class="btn btn-primary" asp-action="Create">＋ افزودن صندوق</a>
 </div>
 
-@if (TempData["Success"] is string success)
-{
-    <div class="alert-success">@success</div>
-}
-
-@if (TempData["Error"] is string error)
-{
-    <div class="alert-danger">@error</div>
-}
-
 <div id="bridgeResult" class="form-panel" style="display:none; margin-bottom:20px;">
     <h3>اطلاعات دسترسی SadadBridge</h3>
 
@@ -194,7 +184,7 @@
                     });
 
                 } catch (error) {
-                    alert(error.message);
+                    AppToast.show(error.message, { tone: 'error' });
                 } finally {
                     button.disabled = false;
                     button.textContent = originalText;
@@ -207,11 +197,13 @@
 
             try {
                 await navigator.clipboard.writeText(input.value);
-                alert('مقدار با موفقیت کپی شد.');
+                AppToast.show('مقدار با موفقیت کپی شد.', { tone: 'success' });
             } catch {
                 input.select();
-                document.execCommand('copy');
-                alert('مقدار کپی شد.');
+                const copied = document.execCommand('copy');
+                AppToast.show(copied ? 'مقدار کپی شد.' : 'کپی مقدار انجام نشد.', {
+                    tone: copied ? 'success' : 'error'
+                });
             }
         }
     </script>
