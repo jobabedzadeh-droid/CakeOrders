@@ -21,6 +21,7 @@ public sealed class PrintSettingsController(
         var settings = await notificationDispatcher.GetOrCreatePrintSettingsAsync(cancellationToken);
         return View(new PrintSettingsViewModel
         {
+            RouteRahkaranCashierOrdersToWorkshop = settings.RouteRahkaranCashierOrdersToWorkshop,
             AllowRahkaranCashierOrders = settings.AllowRahkaranCashierOrders,
             RequireWorkshopConfirmation = settings.RequireWorkshopConfirmation,
             WorkshopLeadMinutes = settings.WorkshopLeadMinutes,
@@ -37,10 +38,12 @@ public sealed class PrintSettingsController(
     [HttpPost]
     [Authorize(Roles = AppRoles.Admin)]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> SaveRahkaranCashierPermission(bool allowRahkaranCashierOrders, CancellationToken ct)
+    public async Task<IActionResult> SaveRahkaranCashierPermission(bool allowRahkaranCashierOrders,
+        bool routeRahkaranCashierOrdersToWorkshop, CancellationToken ct)
     {
         var settings = await notificationDispatcher.GetOrCreatePrintSettingsAsync(ct);
         settings.AllowRahkaranCashierOrders = allowRahkaranCashierOrders;
+        settings.RouteRahkaranCashierOrdersToWorkshop = routeRahkaranCashierOrdersToWorkshop;
         settings.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         TempData["Success"] = "مجوز ثبت سفارش با پرداخت در صندوق راهکاران ذخیره شد.";

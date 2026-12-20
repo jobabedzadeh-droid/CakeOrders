@@ -5,6 +5,7 @@ namespace CakeOrders.Web.ViewModels.PrintSettings;
 
 public sealed class PrintSettingsViewModel
 {
+    public bool RouteRahkaranCashierOrdersToWorkshop { get; set; }
     public bool AllowRahkaranCashierOrders { get; set; }
 
     [Required(ErrorMessage = "عنوان فروشگاه الزامی است.")]

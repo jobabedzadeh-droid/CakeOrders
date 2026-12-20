@@ -30,6 +30,7 @@ public sealed class PrintSettings
     [MaxLength(500)]
     public string Address { get; set; } = string.Empty;
 
+    public bool RouteRahkaranCashierOrdersToWorkshop { get; set; }
     public bool AllowRahkaranCashierOrders { get; set; }
     public bool RequireWorkshopConfirmation { get; set; }
     public int WorkshopLeadMinutes { get; set; } = 60;

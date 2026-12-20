@@ -923,6 +923,9 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Property<bool>("AllowRahkaranCashierOrders")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("RouteRahkaranCashierOrdersToWorkshop")
+                        .HasColumnType("bit");
+
                     b.HasKey("Id");
 
                     b.ToTable("PrintSettings", (string)null);

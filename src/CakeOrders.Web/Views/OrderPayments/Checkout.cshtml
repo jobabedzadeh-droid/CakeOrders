@@ -21,6 +21,7 @@
         <h1>انتخاب روش پرداخت</h1>
         <p>سفارش <bdi dir="ltr">@Model.OrderNumber</bdi></p>
     </div>
+    <a class="btn btn-light" asp-controller="Orders" asp-action="Details" asp-route-id="@Model.OrderId">جزئیات و اشتراک‌گذاری سفارش</a>
 </div>
 
 <section class="order-delivery-summary" aria-label="زمان تحویل">

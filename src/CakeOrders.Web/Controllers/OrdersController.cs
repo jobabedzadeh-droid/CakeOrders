@@ -566,7 +566,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             await db.SaveChangesAsync(cancellationToken);
 
             if (order.PayAtRahkaranCashier)
+            {
                 await RahkaranSalesRequestOutboxEnqueuer.EnqueueIfMissingAsync(db, order.Id, order.CreatedAtUtc, cancellationToken);
+                await productionRouting.TryRouteOrderAsync(order, order.CreatedByUserId, order.CreatedAtUtc, cancellationToken);
+            }
             else if (order.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(order.ReferrerCode))
             {
                 var routed = await productionRouting.TryRouteBirthdayCakeAsync(
@@ -603,7 +606,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
                 : $"سفارش {order.OrderNumber} ثبت شد؛ پس از پرداخت کامل بیعانه به کارگاه ارجاع خواهد شد.";
         if (order.PayAtRahkaranCashier)
         {
-            TempData["Success"] = "سفارش با بیعانهٔ صفر ثبت شد و در صف ارسال به صندوق راهکاران قرار گرفت.";
+            TempData["Success"] = order.Status == OrderStatus.SentToWorkshop
+                ? "سفارش با بیعانهٔ صفر به کارگاه ارجاع شد و در صف ارسال به صندوق راهکاران قرار گرفت."
+                : "سفارش با بیعانهٔ صفر ثبت شد و در صف ارسال به صندوق راهکاران قرار گرفت.";
             return RedirectToAction(nameof(Details), new { id = order.Id });
         }
 
@@ -630,6 +635,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (order is null)
             return NotFound();
 
+        ViewBag.WorkshopShareDelivery = await db.PrintSettings.AsNoTracking()
+            .Where(x => x.Id == 1).Select(x => (int?)x.WorkshopLeadMinutes)
+            .SingleOrDefaultAsync(cancellationToken) ?? 60;
         ViewBag.IsWorkshopMember = perms.IsWorkshopMember;
         ViewBag.UserPermissions = perms;
 
@@ -1354,7 +1362,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             await db.SaveChangesAsync(cancellationToken);
 
             if (order.PayAtRahkaranCashier)
+            {
                 await RahkaranSalesRequestOutboxEnqueuer.EnqueueIfMissingAsync(db, order.Id, order.CreatedAtUtc, cancellationToken);
+                await productionRouting.TryRouteOrderAsync(order, order.CreatedByUserId, order.CreatedAtUtc, cancellationToken);
+            }
             else if (order.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(order.ReferrerCode))
             {
                 var routed = await productionRouting.TryRouteOrderAsync(
@@ -1391,7 +1402,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         if (order.PayAtRahkaranCashier)
         {
-            TempData["Success"] = "سفارش با بیعانهٔ صفر ثبت شد و در صف ارسال به صندوق راهکاران قرار گرفت.";
+            TempData["Success"] = order.Status == OrderStatus.SentToWorkshop
+                ? "سفارش با بیعانهٔ صفر به کارگاه ارجاع شد و در صف ارسال به صندوق راهکاران قرار گرفت."
+                : "سفارش با بیعانهٔ صفر ثبت شد و در صف ارسال به صندوق راهکاران قرار گرفت.";
             return RedirectToAction(nameof(Details), new { id = order.Id });
         }
 

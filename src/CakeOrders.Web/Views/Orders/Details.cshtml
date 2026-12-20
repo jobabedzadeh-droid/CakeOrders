@@ -46,6 +46,33 @@
     <a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a>
 </div>
 
+@if (!isWorkshopMember && Model.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected))
+{
+    var leadMinutes = ViewBag.WorkshopShareDelivery is int minutes ? minutes : 60;
+    var readyAt = DateTime.SpecifyKind(Model.DeliveryAt, DateTimeKind.Utc).AddMinutes(-leadMinutes);
+    var shareText = $"شماره سفارش {Model.OrderNumber}\nموعد کارگاه {PersianDateTime.FormatTehranDelivery(readyAt)}";
+    <details class="form-panel" id="order-share">
+        <summary>اشتراک‌گذاری سفارش با کارگاه</summary>
+        <div class="field mt-3">
+            <label for="orderShareCaption">متن آمادهٔ ارسال</label>
+            <textarea id="orderShareCaption" rows="2" readonly>@shareText</textarea>
+        </div>
+        <div class="form-actions">
+            <button type="button" class="btn btn-primary" data-share hidden>انتخاب پیام‌رسان</button>
+            <button type="button" class="btn btn-light" data-copy>کپی متن</button>
+            @if (!string.IsNullOrWhiteSpace(Model.SampleImagePath))
+            {
+                <a class="btn btn-light" data-share-image href="@Model.SampleImagePath"
+                   download="@($"sample-{Model.OrderNumber}{System.IO.Path.GetExtension(Model.SampleImagePath)}")">دانلود تصویر نمونه</a>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.PrintImagePath))
+            {
+                <a class="btn btn-light" data-share-image href="@Model.PrintImagePath"
+                   download="@($"print-{Model.OrderNumber}{System.IO.Path.GetExtension(Model.PrintImagePath)}")">دانلود تصویر چاپی</a>
+            }
+        </div>
+    </details>
+}
 <section class="order-delivery-summary" aria-label="تحویل و پرداخت سفارش">
     <div class="order-delivery-date">
         <icon name="calendar" />
@@ -631,4 +658,7 @@
             _ => status.ToString()
         };
     }
+}
+@section Scripts {
+    <script src="~/js/order-share.js" asp-append-version="true"></script>
 }

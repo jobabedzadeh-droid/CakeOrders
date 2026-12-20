@@ -22,7 +22,14 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db, IOptio
         DateTime now,
         CancellationToken cancellationToken)
     {
-        if (order.PayAtRahkaranCashier)
+        if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected)
+            return false;
+
+        var routeCashierOrder = order.PayAtRahkaranCashier &&
+            await db.PrintSettings.AsNoTracking().Where(x => x.Id == 1)
+                .Select(x => x.AllowRahkaranCashierOrders && x.RouteRahkaranCashierOrdersToWorkshop)
+                .SingleOrDefaultAsync(cancellationToken);
+        if (order.PayAtRahkaranCashier && !routeCashierOrder)
             return false;
 
         var hasRequiredDeposit = order.RequestedDepositAmount > 0 &&
@@ -32,10 +39,10 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db, IOptio
             !string.IsNullOrWhiteSpace(order.ReferrerCode) &&
             await db.Referrers.AnyAsync(x => x.IsActive && x.Code == order.ReferrerCode.Trim(), cancellationToken);
 
-        if (!hasRequiredDeposit && !hasZeroDepositReferral)
+        if (!routeCashierOrder && !hasRequiredDeposit && !hasZeroDepositReferral)
             return false;
 
-        if (order.Status == OrderStatus.PendingReview)
+        if (!routeCashierOrder && order.Status == OrderStatus.PendingReview)
         {
             ChangeOrderStatus(
                 order,
@@ -77,7 +84,9 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db, IOptio
                 OrderStatus.SentToWorkshop,
                 actorUserId,
                 routingTimestamp,
-                hasZeroDepositReferral
+                routeCashierOrder
+                    ? "ارجاع به کارگاه پیش از دریافت وجه، طبق تنظیمات صندوق راهکاران."
+                    : hasZeroDepositReferral
                     ? "ارجاع خودکار به کارگاه به‌دلیل ثبت کد معرف معتبر برای سفارش بدون بیعانه."
                     : "ارجاع خودکار به کارگاه پس از تکمیل پرداخت بیعانه.");
         }
