@@ -427,6 +427,9 @@ public sealed class RahkaranSalesRequestOutboxWorker(
             calculated.CalculatedPolicies
         });
 
+        if (!calculated.Succeeded && !string.IsNullOrWhiteSpace(calculated.Error))
+            throw new InvalidOperationException($"محاسبهٔ سفارش در راهکاران رد شد: {calculated.Error}");
+
         if (!calculated.Succeeded || calculated.NetPrice is not decimal remoteNet)
             throw new InvalidOperationException(
                 $"راهکاران مبلغ خالص سفارش را در مرحلهٔ محاسبه برنگرداند (HTTP {calculated.HttpStatusCode}).");
