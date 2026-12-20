@@ -695,40 +695,55 @@ a { color: var(--primary-dark); text-underline-offset: .22em; }
 }
 
 .app-toast {
-    --toast-accent: #495579;
+    --toast-glass: 45 63 126;
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: .85rem;
     padding: .8rem 1rem;
-    border: 1px solid #dedbe7;
-    border-inline-start: .3rem solid var(--toast-accent);
+    border: 1px solid rgb(255 255 255 / .35);
     border-radius: .75rem;
-    background: #fff;
-    color: #242135;
-    box-shadow: 0 .25rem .75rem #20172b24;
+    background: rgb(var(--toast-glass));
+    color: #fff;
+    box-shadow: 0 .4rem 1.15rem rgb(24 16 41 / .24), inset 0 1px rgb(255 255 255 / .2);
     overflow-wrap: anywhere;
     white-space: pre-line;
     pointer-events: auto;
 }
 
-.app-toast--success { --toast-accent: #18764a; }
-.app-toast--warning { --toast-accent: #8d5a00; }
-.app-toast--error { --toast-accent: #b52e48; }
+.app-toast--success { --toast-glass: 19 96 65; }
+.app-toast--warning { --toast-glass: 119 70 12; }
+.app-toast--error { --toast-glass: 146 29 55; }
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .app-toast {
+        background: linear-gradient(145deg, rgb(255 255 255 / .10), transparent 75%),
+            rgb(var(--toast-glass) / .94);
+        -webkit-backdrop-filter: blur(16px);
+        backdrop-filter: blur(16px);
+    }
+}
+
 .app-toast strong { display: block; margin-block-end: .2rem; }
-.app-toast a { display: inline-block; margin-block-start: .4rem; }
+.app-toast a {
+    display: inline-block;
+    margin-block-start: .4rem;
+    color: inherit;
+    text-decoration: underline;
+}
 .app-toast-close {
     flex: none;
     width: 2rem;
     height: 2rem;
     padding: 0;
-    border: 1px solid #dedbe7;
+    border: 1px solid rgb(255 255 255 / .45);
     border-radius: .4rem;
-    background: #fff;
-    color: #242135;
+    background: rgb(255 255 255 / .12);
+    color: inherit;
     font-size: 1.15rem;
     cursor: pointer;
 }
+.app-toast-close:hover { background: rgb(255 255 255 / .22); }
 
 @media print {
     .app-toast-stack { display: none; }
