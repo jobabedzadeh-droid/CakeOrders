@@ -913,13 +913,9 @@
         reindexRows();
         if (!isEdit) {
             const custId = document.getElementById('CustomerId');
-            const lookupMsg = document.getElementById('customerLookupMessage');
             if (!custId || !custId.value) {
                 e.preventDefault();
-                if (lookupMsg) {
-                    lookupMsg.textContent = 'ابتدا مشتری را از نتایج جست‌وجو انتخاب یا مشتری جدید ثبت کنید.';
-                    lookupMsg.className = 'customer-lookup-message is-missing';
-                }
+                AppToast.show('ابتدا مشتری را از نتایج جست‌وجو انتخاب یا مشتری جدید ثبت کنید.', { tone: 'error' });
                 document.getElementById('CustomerPhone')?.focus();
                 return;
             }

@@ -485,8 +485,8 @@ body.customer-modal-open { overflow:hidden; }
         }
 
         if (!customerIdInput.value) {
-            lookupMessage.textContent = 'ابتدا مشتری را از نتایج جست‌وجوی نام، نام خانوادگی یا موبایل انتخاب کنید.';
-            lookupMessage.className = 'customer-lookup-message is-missing';
+            AppToast.show('ابتدا مشتری را از نتایج جست‌وجوی نام، نام خانوادگی یا موبایل انتخاب کنید.', { tone: 'error' });
+            phoneInput.focus();
             return;
         }
 
