@@ -79,10 +79,13 @@ public sealed class UserManagementController(
     }
 
     [HttpGet]
-    public IActionResult Create()
+    public IActionResult Create(string? role)
     {
         ViewBag.CanAssignAdmin = IsSuperAdmin;
-        return View(new CreateUserViewModel());
+        return View(new CreateUserViewModel
+        {
+            Role = role is not null && AssignableRoles.Contains(role, StringComparer.Ordinal) ? role : AppRoles.User
+        });
     }
 
     [HttpPost]

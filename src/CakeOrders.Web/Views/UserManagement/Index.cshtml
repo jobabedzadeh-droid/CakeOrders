@@ -9,9 +9,11 @@
         <p>مشاهده حساب‌های کاربری و تنظیم دسترسی کارشناسان سفارش</p>
     </div>
 
-    <a asp-action="Create" class="btn btn-primary">
-        + ایجاد کاربر جدید
-    </a>
+    <div class="d-flex flex-wrap gap-2">
+        <a asp-action="Create" class="btn btn-primary">ایجاد کاربر جدید</a>
+        <a asp-action="Create" asp-route-role="@CakeOrders.Infrastructure.Identity.AppRoles.OrderManager"
+           class="btn btn-light">ایجاد مسئول سفارشات</a>
+    </div>
 </div>
 
 @if (TempData["SuccessMessage"] is string message)

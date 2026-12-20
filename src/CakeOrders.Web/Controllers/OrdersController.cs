@@ -161,7 +161,6 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         var model = new OrderCreateViewModel
         {
-            PayAtRahkaranCashier = IsCashierOnlyOrderManager,
             DeliveryAt = await EarliestDeliveryDateAsync(cancellationToken) + DateTime.Now.AddHours(2).TimeOfDay
         };
 
@@ -174,8 +173,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         OrderCreateViewModel model,
         CancellationToken cancellationToken)
     {
-        ViewBag.AllowRahkaranCashierOrder = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
-        ViewBag.CashierOnlyOrderManager = IsCashierOnlyOrderManager;
+        ViewBag.PayAtRahkaranCashier = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
         ViewBag.EarliestDelivery = await EarliestDeliveryDateAsync(cancellationToken);
         model.DraftImageBaseUrl = GetDraftImageBaseUrl();
         model.ProductionBranches = await db.Branches
@@ -295,9 +293,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
 
-        var cashierOrderAllowed = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
-        if ((model.PayAtRahkaranCashier && !cashierOrderAllowed) ||
-            (IsCashierOnlyOrderManager && (!cashierOrderAllowed || !model.PayAtRahkaranCashier)))
+        var payAtRahkaranCashier = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+        if (IsCashierOnlyOrderManager && !payAtRahkaranCashier)
             return Forbid();
 
         await ValidateMinimumDeliveryAsync(model.DeliveryAt, cancellationToken);
@@ -452,7 +449,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         var employeeDiscount = await CalculateEmployeeDiscountAsync(selectedCustomer, model.CalculatedTotal, cancellationToken);
         var finalAmount = model.CalculatedTotal - employeeDiscount;
-        var autoDepositAmount = model.PayAtRahkaranCashier ? 0m : Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
+        var autoDepositAmount = payAtRahkaranCashier ? 0m : Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
         model.RequestedDepositAmount = autoDepositAmount;
         ModelState.Remove(nameof(model.RequestedDepositAmount));
 
@@ -542,7 +539,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             Discount = employeeDiscount,
             FinalAmount = finalAmount,
             RequestedDepositAmount = model.RequestedDepositAmount,
-            PayAtRahkaranCashier = model.PayAtRahkaranCashier,
+            PayAtRahkaranCashier = payAtRahkaranCashier,
             DepositAmount = 0,
             ReferrerCode = model.ReferrerCode?.Trim(),
             ReferrerId = referrerId
@@ -1178,7 +1175,6 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         var model = new SweetsOrderFormViewModel
         {
-            PayAtRahkaranCashier = IsCashierOnlyOrderManager,
             DeliveryAt = await EarliestDeliveryDateAsync(cancellationToken) + DateTime.Now.AddHours(2).TimeOfDay
         };
         await PopulateSweetsFormAsync(model, cancellationToken);
@@ -1220,9 +1216,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
 
-        var cashierOrderAllowed = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
-        if ((model.PayAtRahkaranCashier && !cashierOrderAllowed) ||
-            (IsCashierOnlyOrderManager && (!cashierOrderAllowed || !model.PayAtRahkaranCashier)))
+        var payAtRahkaranCashier = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+        if (IsCashierOnlyOrderManager && !payAtRahkaranCashier)
             return Forbid();
 
         await ValidateMinimumDeliveryAsync(model.DeliveryAt, cancellationToken);
@@ -1297,7 +1292,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         var employeeDiscount = await CalculateEmployeeDiscountAsync(selectedCustomer, gross, cancellationToken);
         model.HasEmployeeDiscount = employeeDiscount > 0;
         var finalAmount = gross - employeeDiscount;
-        var autoDepositAmount = model.PayAtRahkaranCashier ? 0m : Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
+        var autoDepositAmount = payAtRahkaranCashier ? 0m : Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
         model.RequestedDepositAmount = autoDepositAmount;
         ModelState.Remove(nameof(model.RequestedDepositAmount));
 
@@ -1331,7 +1326,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             Discount = employeeDiscount,
             FinalAmount = finalAmount,
             RequestedDepositAmount = autoDepositAmount,
-            PayAtRahkaranCashier = model.PayAtRahkaranCashier,
+            PayAtRahkaranCashier = payAtRahkaranCashier,
             DepositAmount = 0m,
             ReferrerCode = string.IsNullOrWhiteSpace(model.ReferrerCode) ? null : model.ReferrerCode.Trim(),
             ReferrerId = referrerId,
@@ -1635,8 +1630,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (model.Id == 0)
         {
             ViewBag.EarliestDelivery = await EarliestDeliveryDateAsync(cancellationToken);
-            ViewBag.AllowRahkaranCashierOrder = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
-            ViewBag.CashierOnlyOrderManager = IsCashierOnlyOrderManager;
+            ViewBag.PayAtRahkaranCashier = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
         }
 
         var branches = await db.Branches

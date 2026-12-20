@@ -100,12 +100,7 @@
                 </div>
             }
 
-            <div class="field order-delivery-field">
-                <label for="DeliveryAtPersian">تاریخ و ساعت تحویل (شمسی)</label>
-                <input id="DeliveryAtPersian" data-earliest="@((ViewBag.EarliestDelivery as DateTime?)?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))" type="text" value="@CakeOrders.Web.Helpers.PersianDateTime.Format(Model.DeliveryAt)" autocomplete="off" placeholder="انتخاب تاریخ و ساعت شمسی" required />
-                <input asp-for="DeliveryAt" type="hidden" value="@Model.DeliveryAt.ToString("yyyy-MM-ddTHH:mm:ss")" />
-                <span asp-validation-for="DeliveryAt"></span>
-            </div>
+            <partial name="_DeliveryDateTimeFields" model="Model.DeliveryAt" />
         </div>
     </section>
 
@@ -185,17 +180,9 @@
                 <span asp-validation-for="DesignNotes"></span>
             </div>
             <div class="field">
-                @if (ViewBag.AllowRahkaranCashierOrder is true)
+                @if (ViewBag.PayAtRahkaranCashier is true)
                 {
-                    if (ViewBag.CashierOnlyOrderManager is true)
-                    {
-                        <input asp-for="PayAtRahkaranCashier" type="hidden" />
-                        <p>این سفارش با بیعانهٔ صفر برای دریافت وجه به راهکاران ارسال می‌شود.</p>
-                    }
-                    else
-                    {
-                        <label><input asp-for="PayAtRahkaranCashier" /> پرداخت در صندوق راهکاران (بیعانهٔ صفر)</label>
-                    }
+                    <small>دریافت وجه این سفارش در صندوق راهکاران انجام می‌شود.</small>
                 }
                 <label asp-for="RequestedDepositAmount">مبلغ بیعانهٔ درخواستی</label>
                 <input asp-for="RequestedDepositAmount" data-money type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
@@ -303,6 +290,7 @@
 <script id="sweetsInitialItems" type="application/json">@Html.Raw(initialItemsJson)</script>
 
 @section Scripts {
+<script src="~/js/order-delivery.js" asp-append-version="true"></script>
 <script>
 (function () {
     const isEdit = @(isEdit ? "true" : "false");
@@ -312,26 +300,7 @@
     const submitButton = document.querySelector('#sweetsOrderForm button[type="submit"]');
     const existingDepositAmount = @Model.ExistingDepositAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    // Persian DatePicker
-    const deliveryInput = document.getElementById('DeliveryAt');
-    const jalaliInput = document.getElementById('DeliveryAtPersian');
-    if (window.jQuery && jQuery.fn.persianDatepicker) {
-        jQuery(jalaliInput).persianDatepicker({
-            minDate: jalaliInput.dataset.earliest ? new Date(jalaliInput.dataset.earliest + 'T00:00:00').getTime() : false,
-            format: 'YYYY/MM/DD HH:mm',
-            autoClose: true,
-            initialValue: true,
-            initialValueType: 'persian',
-            timePicker: { enabled: true, meridiem: { enabled: false } },
-            onSelect: function (unixDate) {
-                const d = new Date(unixDate);
-                const pad = n => String(n).padStart(2, '0');
-                deliveryInput.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':00';
-            }
-        });
-    }
-
-    // Referrer lookup
+     // Referrer lookup
     const codeInput = document.getElementById('ReferrerCode');
     const nameOutput = document.getElementById('referrerName');
     let lookupTimer;
@@ -379,8 +348,7 @@
     const addEmptyRowBtn = document.getElementById('addEmptySweetsRow');
     const tbody = document.getElementById('sweetsItemsBody');
     const depositInput = document.getElementById('RequestedDepositAmount');
-    const payAtRahkaran = document.getElementById('PayAtRahkaranCashier');
-    const useRahkaranCashier = () => payAtRahkaran?.type === 'hidden' || payAtRahkaran?.checked === true;
+    const useRahkaranCashier = @(ViewBag.PayAtRahkaranCashier is true ? "true" : "false");
     const calculatedTotalDisplay = document.getElementById('calculatedTotalDisplay');
     const employeeDiscountHint = document.getElementById('employeeDiscountHint');
     let employeeCustomer = @(Model.HasEmployeeDiscount ? "true" : "false");
@@ -554,7 +522,6 @@
         });
     }
 
-    payAtRahkaran?.addEventListener('change', updateTotals);
 
     function updateTotals() {
         const rows = Array.from(tbody.querySelectorAll('tr'));
@@ -599,7 +566,7 @@
         summaryGrandTotal.textContent = pricesIncomplete ? 'در انتظار قیمت کالاها' : `${fmtInt(grandTotal)} ریال`;
         calculatedTotalDisplay.textContent = pricesIncomplete ? "—" : fmtInt(grandTotal);
 
-        const autoDeposit = useRahkaranCashier() ? 0 : Math.round(grandTotal * 0.5);
+        const autoDeposit = useRahkaranCashier ? 0 : Math.round(grandTotal * 0.5);
         const effectiveDeposit = isEdit
             ? Math.max(existingDepositAmount, Math.min(grandTotal, autoDeposit))
             : autoDeposit;

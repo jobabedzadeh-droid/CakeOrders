@@ -1,0 +1,17 @@
+@model DateTime
+@using System.Globalization
+@using CakeOrders.Web.Helpers
+@{
+    var earliest = (ViewBag.EarliestDelivery as DateTime?)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+}
+<div class="field order-delivery-field">
+    <label for="DeliveryAtPersian">تاریخ تحویل (شمسی)</label>
+    <input id="DeliveryAtPersian" data-earliest="@earliest" type="text"
+           value="@PersianDateTime.FormatDate(Model)" autocomplete="off" readonly />
+    @Html.ValidationMessage("DeliveryAt")
+</div>
+<div class="field order-delivery-field">
+    <label for="DeliveryTime">ساعت تحویل</label>
+    <input id="DeliveryTime" type="time" value="@Model.ToString("HH:mm", CultureInfo.InvariantCulture)" required />
+</div>
+@Html.Hidden("DeliveryAt", Model.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture))
