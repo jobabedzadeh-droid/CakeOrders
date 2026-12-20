@@ -70,9 +70,9 @@ else
                         <td>@task.Workshop.Branch.Name / @task.Workshop.Name</td>
                         <td>@(task.Order.CustomerName ?? "—")</td>
                         <td>@task.Order.DeliveryAt.ToLocalTime().ToString("yyyy/MM/dd HH:mm")</td>
-                        <td>@StatusLabel(task.Status)</td>
+                        <td>@(ViewBag.RequireWorkshopConfirmation is not true && task.Status == ProductionTaskStatus.AwaitingWorkshopReview ? "ارسال‌شده به کارگاه" : StatusLabel(task.Status))</td>
                         <td>
-                            @if (task.Status is ProductionTaskStatus.InProgress or ProductionTaskStatus.Pending)
+                            @if (ViewBag.RequireWorkshopConfirmation is true && (task.Status is ProductionTaskStatus.InProgress or ProductionTaskStatus.Pending))
                             {
                                 <form asp-controller="WorkshopPanel" asp-action="CompleteProduction" method="post">
                                     @Html.AntiForgeryToken()
@@ -80,7 +80,7 @@ else
                                     <button type="submit" class="btn btn-sm btn-success">ثبت اتمام تولید</button>
                                 </form>
                             }
-                            @if (task.Status == ProductionTaskStatus.AwaitingWorkshopReview)
+                            @if (ViewBag.RequireWorkshopConfirmation is true && task.Status == ProductionTaskStatus.AwaitingWorkshopReview)
                             {
                                 <div class="d-flex flex-wrap gap-2">
                                     <form asp-controller="WorkshopPanel" asp-action="Accept" method="post">
@@ -102,6 +102,8 @@ else
                         <td colspan="6">
                             <details>
                                 <summary>مشاهده برگه تولید و جزئیات سفارش</summary>
+                                <a asp-controller="Orders" asp-action="Print" asp-route-id="@task.OrderId"
+                                   class="btn btn-light btn-sm mt-3" target="_blank" rel="noopener">چاپ برگهٔ کارگاه</a>
                                 <div class="detail-grid mt-3">
                                     <div><small>نوع سفارش</small><b>@(task.Order.Kind == OrderKind.BirthdayCake ? "کیک تولد" : "شیرینی")</b></div>
                                     @if (task.Order.Kind == OrderKind.BirthdayCake)

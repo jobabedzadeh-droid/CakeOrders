@@ -102,7 +102,7 @@
 
             <div class="field">
                 <label for="DeliveryAtPersian">تاریخ و ساعت تحویل (شمسی)</label>
-                <input id="DeliveryAtPersian" type="text" value="@CakeOrders.Web.Helpers.PersianDateTime.Format(Model.DeliveryAt)" autocomplete="off" placeholder="انتخاب تاریخ و ساعت شمسی" required />
+                <input id="DeliveryAtPersian" data-earliest="@((ViewBag.EarliestDelivery as DateTime?)?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))" type="text" value="@CakeOrders.Web.Helpers.PersianDateTime.Format(Model.DeliveryAt)" autocomplete="off" placeholder="انتخاب تاریخ و ساعت شمسی" required />
                 <input asp-for="DeliveryAt" type="hidden" value="@Model.DeliveryAt.ToString("yyyy-MM-ddTHH:mm:ss")" />
                 <span asp-validation-for="DeliveryAt"></span>
             </div>
@@ -305,6 +305,7 @@
     const jalaliInput = document.getElementById('DeliveryAtPersian');
     if (window.jQuery && jQuery.fn.persianDatepicker) {
         jQuery(jalaliInput).persianDatepicker({
+            minDate: jalaliInput.dataset.earliest ? new Date(jalaliInput.dataset.earliest + 'T00:00:00').getTime() : false,
             format: 'YYYY/MM/DD HH:mm',
             autoClose: true,
             initialValue: true,

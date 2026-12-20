@@ -50,7 +50,10 @@
                     <select asp-for="Role" id="roleSelect">
                         <option value="@AppRoles.User">کارشناس سفارش</option>
                         <option value="@AppRoles.OrderManager">مسئول سفارشات</option>
-                        <option value="@AppRoles.Admin">مدیر سیستم</option>
+                        @if (ViewBag.CanAssignAdmin is true)
+                        {
+                            <option value="@AppRoles.Admin">ادمین</option>
+                        }
                     </select>
                 }
                 else

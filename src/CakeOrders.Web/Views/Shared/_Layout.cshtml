@@ -44,7 +44,7 @@
             <a class="nav-link" aria-current="@(matches("Orders") && !isNewOrder ? "page" : null)" asp-controller="Orders" asp-action="Index">
                 <icon name="clipboard" /> <span>سفارش‌ها</span>
             </a>
-            @if (!perms.IsWorkshopMember)
+            @if (perms.IsOperator)
             {
             <a class="nav-link" aria-current="@(isNewOrder ? "page" : null)" asp-controller="Orders" asp-action="Create">
                 <icon name="plus" /> <span>ثبت سفارش</span>
@@ -53,7 +53,7 @@
                 <icon name="user-round" /> <span>مشتریان</span>
             </a>
             }
-            else
+            else if (perms.IsWorkshopMember)
             {
             <a class="nav-link" aria-current="@(matches("WorkshopPanel") ? "page" : null)" asp-controller="WorkshopPanel" asp-action="Index">
                 <icon name="factory" /> <span>پنل کارگاه</span>
@@ -88,7 +88,7 @@
                 <icon name="hash" /> <span>قالب شمارهٔ سفارش</span>
             </a>
             <a class="nav-link" aria-current="@(matches("PrintSettings", "Index") ? "page" : null)" asp-controller="PrintSettings" asp-action="Index">
-                <icon name="printer" /> <span>چاپ و لوگوی منو</span>
+                <icon name="printer" /> <span>گردش سفارش، چاپ و لوگو</span>
             </a>
             <a class="nav-link" aria-current="@(matches("Notifications", "Schedules") || matches("Notifications", "CreateSchedule") || matches("Notifications", "EditSchedule") ? "page" : null)" asp-controller="Notifications" asp-action="Schedules">
                 <icon name="calendar" /> <span>زمان‌بندی اعلان‌ها</span>

@@ -30,5 +30,9 @@ public sealed class PrintSettings
     [MaxLength(500)]
     public string Address { get; set; } = string.Empty;
 
+    public bool RequireWorkshopConfirmation { get; set; }
+    public int WorkshopLeadMinutes { get; set; } = 60;
+    public int MinimumDeliveryDays { get; set; }
+
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }

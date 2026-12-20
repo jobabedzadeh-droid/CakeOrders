@@ -126,6 +126,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     }
 
     [HttpGet]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> Create(CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
@@ -135,13 +136,17 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     }
 
     [HttpGet]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> CreateBirthdayCake(
     CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
 
-        var model = new OrderCreateViewModel();
+        var model = new OrderCreateViewModel
+        {
+            DeliveryAt = await EarliestDeliveryDateAsync(cancellationToken) + DateTime.Now.AddHours(2).TimeOfDay
+        };
 
         await PopulateProductionBranchesAsync(model, cancellationToken);
 
@@ -152,6 +157,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         OrderCreateViewModel model,
         CancellationToken cancellationToken)
     {
+        ViewBag.EarliestDelivery = await EarliestDeliveryDateAsync(cancellationToken);
         model.DraftImageBaseUrl = GetDraftImageBaseUrl();
         model.ProductionBranches = await db.Branches
             .AsNoTracking()
@@ -215,6 +221,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequestSizeLimit(6 * 1024 * 1024)]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> UploadDraftImage(IFormFile? file, CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
@@ -262,10 +269,13 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequestSizeLimit(11 * 1024 * 1024)]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> CreateBirthdayCake(OrderCreateViewModel model, CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
+
+        await ValidateMinimumDeliveryAsync(model.DeliveryAt, cancellationToken);
 
         Customer? selectedCustomer = null;
 
@@ -578,7 +588,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             : order.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(order.ReferrerCode)
                 ? $"سفارش {order.OrderNumber} ثبت شد؛ تا ثبت کد معرف معتبر به کارگاه ارجاع نمی‌شود."
                 : $"سفارش {order.OrderNumber} ثبت شد؛ پس از پرداخت کامل بیعانه به کارگاه ارجاع خواهد شد.";
-        return RedirectToAction("Checkout", "OrderPayments", new { orderId = order.Id });
+        return RedirectToAction(nameof(Print), new { id = order.Id, checkout = true });
     }
 
     [HttpGet]
@@ -907,6 +917,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (order.Kind != OrderKind.BirthdayCake)
             return BadRequest("این سفارش از نوع کیک تولد نیست.");
 
+        if (model.DeliveryAt.Date != DateTime.SpecifyKind(order.DeliveryAt, DateTimeKind.Utc).ToLocalTime().Date)
+            await ValidateMinimumDeliveryAsync(model.DeliveryAt, cancellationToken);
+
         var discount = EmployeeOrderDiscount.Calculate(model.CalculatedTotal, order.Discount > 0);
         var finalAmount = model.CalculatedTotal - discount;
         // مبلغ نهایی باید حداقل برابر مجموع پرداخت‌های موفق باشد.
@@ -1130,12 +1143,16 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
 
     [HttpGet]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> CreateSweets(CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
 
-        var model = new SweetsOrderFormViewModel();
+        var model = new SweetsOrderFormViewModel
+        {
+            DeliveryAt = await EarliestDeliveryDateAsync(cancellationToken) + DateTime.Now.AddHours(2).TimeOfDay
+        };
         await PopulateSweetsFormAsync(model, cancellationToken);
         return View("SweetsForm", model);
     }
@@ -1200,12 +1217,15 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> CreateSweets(
         SweetsOrderFormViewModel model,
         CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
+
+        await ValidateMinimumDeliveryAsync(model.DeliveryAt, cancellationToken);
 
         model.Id = 0;
 
@@ -1369,7 +1389,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
                 ? $"سفارش شیرینی {order.OrderNumber} ثبت شد؛ تا ثبت کد معرف معتبر به کارگاه ارجاع نمی‌شود."
                 : $"سفارش شیرینی {order.OrderNumber} ثبت شد؛ پس از پرداخت کامل بیعانه به کارگاه‌های مربوطه ارجاع خواهد شد.";
 
-        return RedirectToAction("Checkout", "OrderPayments", new { orderId = order.Id });
+        return RedirectToAction(nameof(Print), new { id = order.Id, checkout = true });
     }
 
     [HttpGet]
@@ -1447,6 +1467,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         if (order is null)
             return NotFound();
+        if (model.DeliveryAt.Date != DateTime.SpecifyKind(order.DeliveryAt, DateTimeKind.Utc).ToLocalTime().Date)
+            await ValidateMinimumDeliveryAsync(model.DeliveryAt, cancellationToken);
+
 
         if (order.Kind != OrderKind.Sweets)
             return BadRequest("این سفارش از نوع شیرینی نیست.");
@@ -1595,6 +1618,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         SweetsOrderFormViewModel model,
         CancellationToken cancellationToken)
     {
+        if (model.Id == 0)
+            ViewBag.EarliestDelivery = await EarliestDeliveryDateAsync(cancellationToken);
+
         var branches = await db.Branches
             .AsNoTracking()
             .Where(x => x.IsActive)
@@ -1863,14 +1889,32 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         return result;
     }
 
+    private static readonly TimeZoneInfo TehranTime = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran");
+
+    private async Task<DateTime> EarliestDeliveryDateAsync(CancellationToken ct)
+    {
+        var days = await db.PrintSettings.AsNoTracking().Where(x => x.Id == 1)
+            .Select(x => x.MinimumDeliveryDays).SingleOrDefaultAsync(ct);
+        return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TehranTime).Date.AddDays(days);
+    }
+
+    private async Task ValidateMinimumDeliveryAsync(DateTime deliveryAt, CancellationToken ct)
+    {
+        if (deliveryAt == default)
+            return;
+        var earliest = await EarliestDeliveryDateAsync(ct);
+        var deliveryUtc = DateTime.SpecifyKind(deliveryAt, DateTimeKind.Local).ToUniversalTime();
+        if (TimeZoneInfo.ConvertTimeFromUtc(deliveryUtc, TehranTime).Date < earliest)
+            ModelState.AddModelError("DeliveryAt",
+                $"زودترین تاریخ مجاز تحویل {CakeOrders.Web.Helpers.PersianDateTime.FormatDate(earliest)} است.");
+    }
+
     [HttpGet]
     public async Task<IActionResult> Print(
-        long id,
+        long id, bool checkout,
         CancellationToken cancellationToken)
     {
         var perms = await permissions.GetCurrentAsync(cancellationToken);
-        if (!perms.IsWorkshopMember && !perms.CanPrintOrderSlip)
-            return Forbid();
 
         var order = await db.Orders
             .AsNoTracking()
@@ -1885,6 +1929,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         if (order is null)
             return NotFound();
+
+        var ownsOrder = perms.IsOperator && perms.UserId == order.CreatedByUserId;
+        if (!perms.IsWorkshopMember && !perms.CanPrintOrderSlip && !ownsOrder)
+            return Forbid();
 
         var creatorDisplayName = "نامشخص";
         if (!string.IsNullOrWhiteSpace(order.CreatedByUserId))
@@ -1933,7 +1981,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             Order = order,
             Settings = printSettings,
             CreatorDisplayName = creatorDisplayName,
-            CustomerAddress = customerAddress
+            CustomerAddress = customerAddress,
+            WorkshopOnly = perms.IsWorkshopMember,
+            WorkshopId = perms.WorkshopId,
+            ContinueToCheckout = checkout && ownsOrder
         });
     }
 
@@ -2043,6 +2094,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> ConfirmAndRoute(
         long id,
         CancellationToken cancellationToken)

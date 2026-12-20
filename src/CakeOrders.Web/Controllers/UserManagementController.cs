@@ -1,3 +1,4 @@
+using CakeOrders.Infrastructure.Data;
 using CakeOrders.Infrastructure.Identity;
 using CakeOrders.Web.ViewModels.UserManagement;
 using Microsoft.AspNetCore.Authorization;
@@ -7,16 +8,29 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CakeOrders.Web.Controllers;
 
-[Authorize(Roles = AppRoles.ManagementRoles)]
+[Authorize(Roles = AppRoles.Admin)]
 public sealed class UserManagementController(
     UserManager<ApplicationUser> userManager,
     RoleManager<IdentityRole> roleManager,
-    SignInManager<ApplicationUser> signInManager) : Controller
+    SignInManager<ApplicationUser> signInManager,
+    CakeOrdersDbContext db) : Controller
 {
+    private bool IsSuperAdmin => User.IsInRole(AppRoles.SuperAdmin);
+
+    private string[] AssignableRoles => IsSuperAdmin
+        ? [AppRoles.User, AppRoles.OrderManager, AppRoles.Admin]
+        : [AppRoles.User, AppRoles.OrderManager];
+
+    private bool CanManageAccount(IList<string> roles) =>
+        !roles.Contains(AppRoles.SuperAdmin) && (IsSuperAdmin || !roles.Contains(AppRoles.Admin));
+
+    private static string PrimaryRole(IList<string> roles) => roles.Contains(AppRoles.SuperAdmin)
+        ? AppRoles.SuperAdmin
+        : roles.Contains(AppRoles.Admin) ? AppRoles.Admin : roles.FirstOrDefault() ?? AppRoles.User;
+
     [HttpGet]
     public async Task<IActionResult> Index()
     {
-        var isActorAdmin = User.IsInRole(AppRoles.Admin);
         var users = await userManager.Users
             .OrderByDescending(x => x.CreatedAtUtc)
             .ToListAsync();
@@ -25,13 +39,10 @@ public sealed class UserManagementController(
         foreach (var user in users)
         {
             var roles = await userManager.GetRolesAsync(user);
-            var primaryRole = roles.FirstOrDefault() ?? AppRoles.User;
+            var primaryRole = PrimaryRole(roles);
             var isWorkshopMember = user.WorkshopId.HasValue;
 
-            if (!isActorAdmin && primaryRole == AppRoles.Admin)
-                continue;
-
-            var canManageThisAccount = isActorAdmin || primaryRole == AppRoles.User;
+            var canManageThisAccount = CanManageAccount(roles);
             var badges = new List<string>();
             if (primaryRole == AppRoles.User && !isWorkshopMember)
             {
@@ -44,7 +55,7 @@ public sealed class UserManagementController(
             }
             else if (primaryRole == AppRoles.OrderManager)
             {
-                badges.Add("دسترسی کامل سفارشات و کارشناسان");
+                badges.Add("مشاهدهٔ سفارش‌ها و تنظیم چاپ کارگاه");
             }
 
             result.Add(new UserListItemViewModel
@@ -70,7 +81,7 @@ public sealed class UserManagementController(
     [HttpGet]
     public IActionResult Create()
     {
-        ViewBag.IsActorAdmin = User.IsInRole(AppRoles.Admin);
+        ViewBag.CanAssignAdmin = IsSuperAdmin;
         return View(new CreateUserViewModel());
     }
 
@@ -78,15 +89,12 @@ public sealed class UserManagementController(
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(CreateUserViewModel model)
     {
-        var isActorAdmin = User.IsInRole(AppRoles.Admin);
-        ViewBag.IsActorAdmin = isActorAdmin;
+        ViewBag.CanAssignAdmin = IsSuperAdmin;
 
         if (!ModelState.IsValid)
             return View(model);
 
-        var allowedRoles = isActorAdmin
-            ? new[] { AppRoles.User, AppRoles.OrderManager, AppRoles.Admin }
-            : new[] { AppRoles.User };
+        var allowedRoles = AssignableRoles;
 
         if (!allowedRoles.Contains(model.Role, StringComparer.Ordinal))
         {
@@ -117,6 +125,7 @@ public sealed class UserManagementController(
             CreatedAtUtc = DateTime.UtcNow
         };
 
+        await using var transaction = await db.Database.BeginTransactionAsync();
         var createResult = await userManager.CreateAsync(user, model.Password);
         if (!createResult.Succeeded)
         {
@@ -128,12 +137,12 @@ public sealed class UserManagementController(
         var roleResult = await userManager.AddToRoleAsync(user, model.Role);
         if (!roleResult.Succeeded)
         {
-            await userManager.DeleteAsync(user);
             foreach (var error in roleResult.Errors)
                 ModelState.AddModelError(string.Empty, error.Description);
             return View(model);
         }
 
+        await transaction.CommitAsync();
         TempData["SuccessMessage"] = "کاربر جدید با موفقیت ایجاد شد.";
         return RedirectToAction(nameof(Index));
     }
@@ -146,11 +155,8 @@ public sealed class UserManagementController(
         if (user is null)
             return NotFound();
 
-        var isActorAdmin = User.IsInRole(AppRoles.Admin);
         var targetRoles = await userManager.GetRolesAsync(user);
-        var targetRole = targetRoles.FirstOrDefault() ?? AppRoles.User;
-
-        if (!isActorAdmin && targetRole != AppRoles.User)
+        if (!CanManageAccount(targetRoles))
             return Forbid();
 
         var currentUserId = userManager.GetUserId(User);
@@ -196,12 +202,8 @@ public sealed class UserManagementController(
         if (user is null)
             return NotFound();
 
-        if (!User.IsInRole(AppRoles.Admin))
-        {
-            var roles = await userManager.GetRolesAsync(user);
-            if (!roles.Contains(AppRoles.User) || roles.Contains(AppRoles.Admin) || roles.Contains(AppRoles.OrderManager))
-                return Forbid();
-        }
+        if (!CanManageAccount(await userManager.GetRolesAsync(user)))
+            return Forbid();
 
         return View(new ResetUserPasswordViewModel
         {
@@ -221,12 +223,8 @@ public sealed class UserManagementController(
         if (user is null)
             return NotFound();
 
-        if (!User.IsInRole(AppRoles.Admin))
-        {
-            var roles = await userManager.GetRolesAsync(user);
-            if (!roles.Contains(AppRoles.User) || roles.Contains(AppRoles.Admin) || roles.Contains(AppRoles.OrderManager))
-                return Forbid();
-        }
+        if (!CanManageAccount(await userManager.GetRolesAsync(user)))
+            return Forbid();
 
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
         var result = await userManager.ResetPasswordAsync(user, token, model.NewPassword);
@@ -251,14 +249,13 @@ public sealed class UserManagementController(
         if (user is null)
             return NotFound();
 
-        var isActorAdmin = User.IsInRole(AppRoles.Admin);
         var roles = await userManager.GetRolesAsync(user);
-        var primaryRole = roles.FirstOrDefault() ?? AppRoles.User;
+        var primaryRole = PrimaryRole(roles);
 
-        if (!isActorAdmin && primaryRole != AppRoles.User)
+        if (!CanManageAccount(roles))
             return Forbid();
 
-        ViewBag.IsActorAdmin = isActorAdmin;
+        ViewBag.CanAssignAdmin = IsSuperAdmin;
 
         var model = new EditUserViewModel
         {
@@ -276,7 +273,7 @@ public sealed class UserManagementController(
             CanManageCustomers = user.CanManageCustomers,
             CanPrintOrderSlip = user.CanPrintOrderSlip,
             CanConfigureSpecialistPermissions = primaryRole == AppRoles.User && user.WorkshopId is null,
-            CanChangeRole = isActorAdmin
+            CanChangeRole = true
         };
 
         return View(model);
@@ -286,31 +283,23 @@ public sealed class UserManagementController(
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(EditUserViewModel model)
     {
-        var isActorAdmin = User.IsInRole(AppRoles.Admin);
-        ViewBag.IsActorAdmin = isActorAdmin;
+        ViewBag.CanAssignAdmin = IsSuperAdmin;
 
         var user = await userManager.FindByIdAsync(model.Id);
         if (user is null)
             return NotFound();
 
         var currentRoles = await userManager.GetRolesAsync(user);
-        var existingPrimaryRole = currentRoles.FirstOrDefault() ?? AppRoles.User;
-
-        if (!isActorAdmin && existingPrimaryRole != AppRoles.User)
+        if (!CanManageAccount(currentRoles))
             return Forbid();
 
-        if (!isActorAdmin)
-            model.Role = AppRoles.User;
-
-        model.CanChangeRole = isActorAdmin;
+        model.CanChangeRole = true;
         model.CanConfigureSpecialistPermissions = model.Role == AppRoles.User && user.WorkshopId is null;
 
         if (!ModelState.IsValid)
             return View(model);
 
-        var allowedRoles = isActorAdmin
-            ? new[] { AppRoles.User, AppRoles.OrderManager, AppRoles.Admin }
-            : new[] { AppRoles.User };
+        var allowedRoles = AssignableRoles;
 
         if (!allowedRoles.Contains(model.Role, StringComparer.Ordinal))
         {
@@ -377,6 +366,7 @@ public sealed class UserManagementController(
 
         user.UpdatedAtUtc = DateTime.UtcNow;
 
+        await using var transaction = await db.Database.BeginTransactionAsync();
         var updateResult = await userManager.UpdateAsync(user);
         if (!updateResult.Succeeded)
         {
@@ -392,7 +382,7 @@ public sealed class UserManagementController(
                 var removeResult = await userManager.RemoveFromRolesAsync(user, currentRoles);
                 if (!removeResult.Succeeded)
                 {
-                    TempData["ErrorMessage"] = "اطلاعات کاربر ذخیره شد، اما تغییر نقش انجام نشد.";
+                    TempData["ErrorMessage"] = "تغییر نقش انجام نشد و اطلاعات کاربر ذخیره نشد.";
                     return RedirectToAction(nameof(Index));
                 }
             }
@@ -400,12 +390,19 @@ public sealed class UserManagementController(
             var addResult = await userManager.AddToRoleAsync(user, model.Role);
             if (!addResult.Succeeded)
             {
-                TempData["ErrorMessage"] = "اطلاعات کاربر ذخیره شد، اما تخصیص نقش جدید انجام نشد.";
+                TempData["ErrorMessage"] = "تخصیص نقش انجام نشد و اطلاعات کاربر ذخیره نشد.";
                 return RedirectToAction(nameof(Index));
             }
         }
 
-        await userManager.UpdateSecurityStampAsync(user);
+        var stampResult = await userManager.UpdateSecurityStampAsync(user);
+        if (!stampResult.Succeeded)
+        {
+            TempData["ErrorMessage"] = "به‌روزرسانی حساب انجام نشد. دوباره تلاش کنید.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        await transaction.CommitAsync();
         if (user.Id == currentUserId)
             await signInManager.RefreshSignInAsync(user);
 

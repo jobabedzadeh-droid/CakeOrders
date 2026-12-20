@@ -248,9 +248,9 @@ try
 {
     await AdminBootstrapper.EnsureRolesAsync(app.Services);
 }
-catch
+catch (Exception exception)
 {
-    // Ignore role seeding errors when running EF design-time tools against an unmigrated database.
+    app.Logger.LogWarning("Could not initialize application roles ({ErrorType}).", exception.GetType().Name);
 }
 
 app.Run();

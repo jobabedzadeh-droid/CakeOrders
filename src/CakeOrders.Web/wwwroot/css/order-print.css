@@ -62,3 +62,7 @@ th { background: #f7f3fa; }
     thead { display: table-header-group; }
     tr, .slip-header, .slip-footer { break-inside: avoid; }
 }
+
+@media print {
+    .customer-slip + .workshop-slip { break-before: page; }
+}

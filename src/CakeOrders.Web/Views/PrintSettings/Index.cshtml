@@ -70,6 +70,20 @@
             </div>
         </div>
 
+        <h2>گردش سفارش و چاپ کارگاه</h2>
+        <div class="form-grid">
+            <label><input asp-for="RequireWorkshopConfirmation" /> پذیرش و ثبت اتمام تولید توسط کارگاه الزامی باشد</label>
+            <div class="field">
+                <label asp-for="WorkshopLeadMinutes">چند دقیقه زودتر در برگهٔ کارگاه نمایش داده شود</label>
+                <input asp-for="WorkshopLeadMinutes" min="0" max="1440" />
+                <span asp-validation-for="WorkshopLeadMinutes"></span>
+            </div>
+            <div class="field">
+                <label asp-for="MinimumDeliveryDays">حداقل فاصلهٔ ثبت تا روز تحویل (روز)</label>
+                <input asp-for="MinimumDeliveryDays" min="0" max="365" />
+                <span asp-validation-for="MinimumDeliveryDays"></span>
+            </div>
+        </div>
         <div class="form-actions">
             <button type="submit" class="btn btn-primary">ذخیره تنظیمات چاپ</button>
         </div>

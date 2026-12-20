@@ -241,7 +241,7 @@
         <div class="empty-state">
             <h2>@(Model.HasRecentFilters ? "سفارشی با این فیلترها پیدا نشد" : "هنوز سفارشی ثبت نشده است")</h2>
             <p>@(Model.HasRecentFilters ? "فیلترهای انتخاب‌شده را تغییر دهید یا پاک کنید." : "برای شروع، اولین سفارش را ثبت کنید.")</p>
-            @if (!Model.HasRecentFilters)
+            @if (!Model.HasRecentFilters && (!User.IsInRole("OrderManager") || User.IsInRole("Admin")))
             {
                 <a class="btn btn-primary"
                    asp-controller="Orders"

@@ -13,6 +13,12 @@ public sealed class PrintSettingsViewModel
 
     public IFormFile? LogoFile { get; set; }
 
+    public bool RequireWorkshopConfirmation { get; set; }
+    [Range(0, 1440)]
+    public int WorkshopLeadMinutes { get; set; } = 60;
+    [Range(0, 365)]
+    public int MinimumDeliveryDays { get; set; }
+
     public bool RemoveLogo { get; set; }
 
     [Required(ErrorMessage = "متن انتهایی برگه سفارش الزامی است.")]

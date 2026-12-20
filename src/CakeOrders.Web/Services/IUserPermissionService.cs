@@ -11,8 +11,8 @@ public sealed class UserPermissionSnapshot
     public bool IsWorkshopMember { get; init; }
     public long? WorkshopId { get; init; }
 
-    public bool IsOperator => IsAuthenticated && !IsWorkshopMember;
-    public bool CanManageUsers => IsAdmin || IsOrderManager;
+    public bool IsOperator => IsAuthenticated && !IsWorkshopMember && (!IsOrderManager || IsAdmin);
+    public bool CanManageUsers => IsAdmin;
     public bool CanManageSettings => IsAdmin || IsOrderManager;
     public bool CanManageSystemSettings => IsAdmin;
 

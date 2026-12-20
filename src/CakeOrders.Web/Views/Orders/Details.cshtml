@@ -9,10 +9,10 @@
     var perms = ViewBag.UserPermissions as CakeOrders.Web.Services.UserPermissionSnapshot;
     var canEditOrders = perms?.CanEditOrders ?? false;
     var canCancelOrders = perms?.CanCancelOrders ?? false;
-    var canPrintSlip = perms?.CanPrintOrderSlip ?? true;
+    var canPrintSlip = perms?.CanPrintOrderSlip == true || (perms?.IsOperator == true && perms.UserId == Model.CreatedByUserId);
     var creatorName = ViewBag.CreatorDisplayName as string ?? "نامشخص";
     var canCompleteRouting =
-        !isWorkshopMember &&
+        perms?.IsOperator == true &&
         Model.Status == OrderStatus.PendingReview &&
         ((Model.RequestedDepositAmount > 0 && Model.DepositAmount >= Model.RequestedDepositAmount) ||
          (Model.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(Model.ReferrerCode)));
@@ -56,7 +56,7 @@
             </button>
         </form>
     }
-    @if (!isWorkshopMember && Model.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) && Model.RemainingAmount > 0)
+    @if (perms?.IsOperator == true && Model.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) && Model.RemainingAmount > 0)
     {
         <a asp-controller="OrderPayments" asp-action="Checkout" asp-route-orderId="@Model.Id"
            class="btn @(canCompleteRouting ? "btn-secondary" : "btn-primary")">

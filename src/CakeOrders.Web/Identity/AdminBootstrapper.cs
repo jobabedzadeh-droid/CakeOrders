@@ -13,8 +13,39 @@ public static class AdminBootstrapper
             scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
 
         await EnsureRoleAsync(roleManager, AppRoles.Admin);
+        await EnsureRoleAsync(roleManager, AppRoles.SuperAdmin);
         await EnsureRoleAsync(roleManager, AppRoles.OrderManager);
         await EnsureRoleAsync(roleManager, AppRoles.User);
+
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var configuredOwner = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()
+            ["Identity:SuperAdminUsername"]?.Trim();
+        if ((await userManager.GetUsersInRoleAsync(AppRoles.SuperAdmin)).Count > 0)
+            return;
+
+        ApplicationUser? owner;
+        if (string.IsNullOrWhiteSpace(configuredOwner))
+        {
+            var activeAdmins = (await userManager.GetUsersInRoleAsync(AppRoles.Admin))
+                .Where(x => x.IsActive).Take(2).ToList();
+            if (activeAdmins.Count != 1)
+                return;
+            owner = activeAdmins[0];
+        }
+        else
+        {
+            owner = await userManager.FindByNameAsync(configuredOwner);
+        }
+
+        if (owner is null || !owner.IsActive || !await userManager.IsInRoleAsync(owner, AppRoles.Admin))
+            throw new InvalidOperationException("Identity:SuperAdminUsername must match an active existing administrator.");
+
+        if (!await userManager.IsInRoleAsync(owner, AppRoles.SuperAdmin))
+        {
+            var result = await userManager.AddToRoleAsync(owner, AppRoles.SuperAdmin);
+            if (!result.Succeeded)
+                throw new InvalidOperationException("Could not assign the SuperAdmin role.");
+        }
     }
 
     public static async Task RunAsync(IServiceProvider services)
@@ -26,6 +57,7 @@ public static class AdminBootstrapper
             scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
 
         await EnsureRoleAsync(roleManager, AppRoles.Admin);
+        await EnsureRoleAsync(roleManager, AppRoles.SuperAdmin);
         await EnsureRoleAsync(roleManager, AppRoles.OrderManager);
         await EnsureRoleAsync(roleManager, AppRoles.User);
 
@@ -87,6 +119,13 @@ public static class AdminBootstrapper
             foreach (var error in roleResult.Errors)
                 Console.WriteLine($"- {error.Description}");
             return;
+        }
+
+        var ownerResult = await userManager.AddToRoleAsync(user, AppRoles.SuperAdmin);
+        if (!ownerResult.Succeeded)
+        {
+            await userManager.DeleteAsync(user);
+            throw new InvalidOperationException("Could not assign the initial SuperAdmin role.");
         }
 
         Console.WriteLine("\nAdministrator created successfully.");

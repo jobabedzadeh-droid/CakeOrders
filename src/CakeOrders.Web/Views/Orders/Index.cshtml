@@ -13,10 +13,10 @@
 
 <div class="page-heading orders-heading">
     <div>
-        <h1>مدیریت سفارش‌ها</h1>
+        <h1>@(permissions.IsOrderManager && !permissions.IsAdmin ? "پنل بررسی سفارش‌ها" : "مدیریت سفارش‌ها")</h1>
     </div>
 
-    @if (!permissions.IsWorkshopMember)
+    @if (permissions.IsOperator)
     {
         <a class="btn btn-primary" asp-action="Create"><icon name="plus" size="sm" />ثبت سفارش</a>
     }

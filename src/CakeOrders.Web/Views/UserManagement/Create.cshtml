@@ -2,7 +2,6 @@
 @using CakeOrders.Infrastructure.Identity
 @{
     ViewData["Title"] = "ایجاد کاربر جدید";
-    var isActorAdmin = ViewBag.IsActorAdmin as bool? == true;
 }
 
 <div class="page-heading">
@@ -51,19 +50,14 @@
 
             <div class="form-field">
                 <label asp-for="Role">نقش کاربر</label>
-                @if (isActorAdmin)
-                {
-                    <select asp-for="Role" id="roleSelect">
-                        <option value="@AppRoles.User">کارشناس سفارش</option>
-                        <option value="@AppRoles.OrderManager">مسئول سفارشات</option>
-                        <option value="@AppRoles.Admin">مدیر سیستم</option>
-                    </select>
-                }
-                else
-                {
-                    <input type="hidden" asp-for="Role" value="@AppRoles.User" />
-                    <input type="text" value="کارشناس سفارش" readonly />
-                }
+                <select asp-for="Role" id="roleSelect">
+                    <option value="@AppRoles.User">کارشناس سفارش</option>
+                    <option value="@AppRoles.OrderManager">مسئول سفارشات</option>
+                    @if (ViewBag.CanAssignAdmin is true)
+                    {
+                        <option value="@AppRoles.Admin">ادمین</option>
+                    }
+                </select>
                 <span asp-validation-for="Role"></span>
             </div>
         </div>

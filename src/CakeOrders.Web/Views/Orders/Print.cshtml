@@ -7,7 +7,8 @@
     var settings = Model.Settings;
     var isBirthdayCake = order.Kind == OrderKind.BirthdayCake;
     var localCreated = DateTime.SpecifyKind(order.CreatedAtUtc, DateTimeKind.Utc).ToLocalTime();
-    var localDelivery = DateTime.SpecifyKind(order.DeliveryAt, DateTimeKind.Utc).ToLocalTime();
+    var localDelivery = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(order.DeliveryAt, DateTimeKind.Utc),
+        TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran"));
     var branchPart = order.ProductionBranch is not null ? $" ( شعبه {order.ProductionBranch.Name} )" : string.Empty;
     var headerTitle = $"{settings.StoreTitle}{branchPart}";
     var footerLines = (settings.FooterText ?? string.Empty)
@@ -34,10 +35,16 @@
 <body>
     <div class="print-toolbar">
         <a asp-action="Details" asp-route-id="@order.Id" class="toolbar-btn">بازگشت به جزئیات سفارش</a>
-        <button type="button" class="toolbar-btn primary" id="print-order">چاپ فاکتور</button>
+        <button type="button" class="toolbar-btn primary" id="print-order">@(Model.WorkshopOnly ? "چاپ برگهٔ کارگاه" : "چاپ برگهٔ مشتری و کارگاه")</button>
+        @if (Model.ContinueToCheckout)
+        {
+            <a asp-controller="OrderPayments" asp-action="Checkout" asp-route-orderId="@order.Id" class="toolbar-btn primary">ادامه به ثبت پرداخت</a>
+        }
     </div>
 
-    <div class="slip-sheet">
+    @if (!Model.WorkshopOnly)
+    {
+    <div class="slip-sheet customer-slip">
         <header class="slip-header">
             <div class="slip-logo">
                 @if (!string.IsNullOrWhiteSpace(settings.LogoPath))
@@ -51,7 +58,7 @@
             </div>
             <div class="slip-title-block">
                 <h1>@headerTitle</h1>
-                <div class="slip-kind">@(isBirthdayCake ? "فاکتور سفارش کیک تولد" : "فاکتور سفارش شیرینی")</div>
+                <div class="slip-kind">@(isBirthdayCake ? "نسخهٔ مشتری • سفارش کیک تولد" : "نسخهٔ مشتری • سفارش شیرینی")</div>
             </div>
             <div class="slip-order-no">
                 <small>شماره سفارش</small><bdi dir="ltr">@order.OrderNumber</bdi>
@@ -225,14 +232,20 @@
             <span>آدرس : @(!string.IsNullOrWhiteSpace(settings.Address) ? settings.Address : "—")</span>
         </footer>
     </div>
+    }
+    <partial name="_WorkshopSlip" model="Model" />
     <script>
-        document.getElementById('print-order').addEventListener('click', async event => {
-            const button = event.currentTarget;
+        const button = document.getElementById('print-order');
+        async function printSlips() {
             button.disabled = true;
             await Promise.allSettled([...document.querySelectorAll('.slip-sheet img')].map(image => image.decode()));
             button.disabled = false;
             window.print();
-        });
+        }
+        button.addEventListener('click', printSlips);
+        if (@(Model.ContinueToCheckout ? "true" : "false")) {
+            window.addEventListener('load', printSlips, { once: true });
+        }
     </script>
 </body>
 </html>

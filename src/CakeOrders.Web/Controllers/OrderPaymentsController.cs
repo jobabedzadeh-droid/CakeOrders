@@ -22,6 +22,7 @@ public sealed class OrderPaymentsController(
     INotificationDispatcherService notificationDispatcher) : Controller
 {
     [HttpGet]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> Checkout(long orderId, ManualPaymentMethod? method, bool split,
         CancellationToken cancellationToken)
     {
@@ -58,6 +59,7 @@ public sealed class OrderPaymentsController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> ReceiveCash(long orderId, decimal amount, PaymentPurpose purpose,
         string idempotencyKey, string? notes, string? receiptReference, ManualPaymentMethod method, CancellationToken cancellationToken,
         bool checkout = false, bool split = false)
@@ -188,6 +190,7 @@ public sealed class OrderPaymentsController(
     }
 
     [HttpGet]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> Start(long orderId, CancellationToken cancellationToken, bool split = false)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
@@ -232,6 +235,7 @@ public sealed class OrderPaymentsController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> Start(
         OrderPaymentStartViewModel model,
         CancellationToken cancellationToken)
@@ -346,6 +350,7 @@ public sealed class OrderPaymentsController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> Retry(long paymentId, CancellationToken cancellationToken, bool split = false)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))

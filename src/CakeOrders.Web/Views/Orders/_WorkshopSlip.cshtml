@@ -1,0 +1,69 @@
+@model CakeOrders.Web.ViewModels.Orders.OrderPrintViewModel
+@using CakeOrders.Domain.Entities
+@using CakeOrders.Web.Helpers
+@{
+    var order = Model.Order;
+    var delivery = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(order.DeliveryAt, DateTimeKind.Utc),
+        TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran")).AddMinutes(-Model.Settings.WorkshopLeadMinutes);
+    var cakeType = order.CakeType switch
+    {
+        CakeType.Cream => "خامه‌ای",
+        CakeType.SemiFondant => "نیمه فوندانت",
+        _ => "تمام فوندانت"
+    };
+}
+<section class="slip-sheet workshop-slip">
+    <header class="slip-header">
+        <div class="slip-title-block"><h1>برگهٔ کارگاه</h1><div>@order.ProductionBranch?.Name</div></div>
+        <div class="slip-order-no"><small>شماره سفارش</small><bdi dir="ltr">@order.OrderNumber</bdi></div>
+    </header>
+    <div class="customer-row">
+        <div>مشتری <strong>@order.CustomerName</strong></div>
+        <div>ثبت‌کننده <strong>@Model.CreatorDisplayName</strong></div>
+    </div>
+    <div class="shaded-strip">موعد آماده‌سازی کارگاه <strong>@PersianDateTime.Format(delivery)</strong></div>
+
+    @if (order.Kind == OrderKind.BirthdayCake)
+    {
+        <h2 class="slip-section-title">مشخصات کیک تولد</h2>
+        <table class="slip-table">
+            <tbody>
+                <tr><th>نوع کیک</th><td>@cakeType</td><th>وزن</th><td>@order.RequestedWeightKg.ToString("0.###") کیلوگرم</td></tr>
+                <tr><th>قالب</th><td>@order.MoldType</td><th>رنگ زمینه</th><td>@order.BackgroundColor</td></tr>
+                <tr><th>متن روی کیک</th><td>@order.CakeText</td><th>محل نوشته</th><td>@order.WritingLocation</td></tr>
+                <tr><th>نوع چاپ</th><td>@order.PrintType</td><th>مغز کیک</th><td>@(order.HasBananaFilling ? "موز " : "")@(order.HasWalnutFilling ? "گردو" : "")</td></tr>
+            </tbody>
+        </table>
+        @if (order.SampleImagePath is not null || order.PrintImagePath is not null)
+        {
+            <div class="slip-artwork">
+                @if (order.SampleImagePath is not null)
+                {
+                    <figure><img src="@order.SampleImagePath" alt="نمونهٔ کیک" /><figcaption>نمونهٔ کیک</figcaption></figure>
+                }
+                @if (order.PrintImagePath is not null)
+                {
+                    <figure><img src="@order.PrintImagePath" alt="تصویر چاپی" /><figcaption>تصویر چاپی</figcaption></figure>
+                }
+            </div>
+        }
+    }
+    else
+    {
+        <h2 class="slip-section-title">اقلام سفارش شیرینی</h2>
+        <table class="slip-table">
+            <thead><tr><th>محصول</th><th>مقدار</th><th>کارگاه</th><th>توضیحات</th></tr></thead>
+            <tbody>
+                @foreach (var item in order.Items.Where(x => !Model.WorkshopOnly || x.WorkshopId == Model.WorkshopId))
+                {
+                    <tr><td>@item.ProductName</td><td>@item.Quantity.ToString("0.###") @CakeOrders.Web.ViewModels.Orders.SweetsOrderFormViewModel.GetUnitLabel(item.Unit)</td><td>@item.Workshop?.Name</td><td>@item.Notes</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+    @if (!string.IsNullOrWhiteSpace(order.DesignNotes))
+    {
+        <h2 class="slip-section-title">توضیحات سفارش</h2>
+        <div class="notes-box">@order.DesignNotes</div>
+    }
+</section>

@@ -908,6 +908,15 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<int>("MinimumDeliveryDays")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("RequireWorkshopConfirmation")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("WorkshopLeadMinutes")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.ToTable("PrintSettings", (string)null);

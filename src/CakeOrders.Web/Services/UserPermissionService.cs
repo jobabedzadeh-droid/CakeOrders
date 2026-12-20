@@ -62,7 +62,7 @@ public sealed class UserPermissionService(
             : (user.UserName ?? "کاربر");
 
         var roleTitle = isAdmin
-            ? AppRoles.GetTitle(AppRoles.Admin)
+            ? AppRoles.GetTitle(principal.IsInRole(AppRoles.SuperAdmin) ? AppRoles.SuperAdmin : AppRoles.Admin)
             : isOrderManager
                 ? AppRoles.GetTitle(AppRoles.OrderManager)
                 : AppRoles.GetTitle(AppRoles.User, isWorkshopMember);
@@ -77,12 +77,12 @@ public sealed class UserPermissionService(
             IsOrderManager = isOrderManager,
             IsWorkshopMember = isWorkshopMember,
             WorkshopId = isWorkshopMember ? user.WorkshopId : null,
-            CanCancelOrders = hasManagementPowers || (!isWorkshopMember && user.CanCancelOrders),
-            CanEditOrders = hasManagementPowers || (!isWorkshopMember && user.CanEditOrders),
+            CanCancelOrders = isAdmin || (!isOrderManager && !isWorkshopMember && user.CanCancelOrders),
+            CanEditOrders = isAdmin || (!isOrderManager && !isWorkshopMember && user.CanEditOrders),
             CanViewReports = hasManagementPowers || (!isWorkshopMember && user.CanViewReports),
             CanManageCustomers = hasManagementPowers || (!isWorkshopMember && user.CanManageCustomers),
             CanPrintOrderSlip = hasManagementPowers || (!isWorkshopMember && user.CanPrintOrderSlip),
-            CanManuallyConfirmOrders = hasManagementPowers || (!isWorkshopMember && user.CanManuallyConfirmOrders)
+            CanManuallyConfirmOrders = isAdmin || (!isOrderManager && !isWorkshopMember && user.CanManuallyConfirmOrders)
         };
 
         if (httpContext is not null)

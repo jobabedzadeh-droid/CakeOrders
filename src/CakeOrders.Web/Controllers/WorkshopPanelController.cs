@@ -25,6 +25,9 @@ public sealed class WorkshopPanelController(
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Accept(long taskId, CancellationToken cancellationToken)
     {
+        if (!await WorkshopConfirmationRequiredAsync(cancellationToken))
+            return Forbid();
+
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(actorId))
             return Challenge();
@@ -105,6 +108,9 @@ public sealed class WorkshopPanelController(
         string successMessage,
         CancellationToken cancellationToken)
     {
+        if (!await WorkshopConfirmationRequiredAsync(cancellationToken))
+            return Forbid();
+
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(actorId))
             return Challenge();
@@ -202,6 +208,9 @@ public sealed class WorkshopPanelController(
             return RedirectToAction(nameof(Index));
         }
 
+        if (!await WorkshopConfirmationRequiredAsync(cancellationToken))
+            return Forbid();
+
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(actorId))
             return Challenge();
@@ -257,6 +266,10 @@ public sealed class WorkshopPanelController(
         return RedirectToAction(nameof(Index));
     }
 
+    private Task<bool> WorkshopConfirmationRequiredAsync(CancellationToken ct) =>
+        db.PrintSettings.AsNoTracking().Where(x => x.Id == 1)
+            .Select(x => x.RequireWorkshopConfirmation).SingleOrDefaultAsync(ct);
+
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
@@ -288,6 +301,7 @@ public sealed class WorkshopPanelController(
             .ThenBy(x => x.Order.DeliveryAt)
             .ToListAsync(cancellationToken);
 
+        ViewBag.RequireWorkshopConfirmation = await WorkshopConfirmationRequiredAsync(cancellationToken);
         return View(tasks);
     }
 
@@ -296,7 +310,7 @@ public sealed class WorkshopPanelController(
         long workshopId,
         CancellationToken cancellationToken)
     {
-        if (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager))
+        if (User.IsInRole(AppRoles.Admin))
             return true;
 
         return await db.Users

@@ -21,6 +21,9 @@ public sealed class PrintSettingsController(
         var settings = await notificationDispatcher.GetOrCreatePrintSettingsAsync(cancellationToken);
         return View(new PrintSettingsViewModel
         {
+            RequireWorkshopConfirmation = settings.RequireWorkshopConfirmation,
+            WorkshopLeadMinutes = settings.WorkshopLeadMinutes,
+            MinimumDeliveryDays = settings.MinimumDeliveryDays,
             StoreTitle = settings.StoreTitle,
             CurrentLogoPath = settings.LogoPath,
             FooterText = settings.FooterText,
@@ -82,6 +85,9 @@ public sealed class PrintSettingsController(
             settings.LogoPath = $"/uploads/branding/{fileName}";
         }
 
+        settings.RequireWorkshopConfirmation = model.RequireWorkshopConfirmation;
+        settings.WorkshopLeadMinutes = model.WorkshopLeadMinutes;
+        settings.MinimumDeliveryDays = model.MinimumDeliveryDays;
         settings.StoreTitle = model.StoreTitle.Trim();
         settings.FooterText = model.FooterText.Trim();
         settings.Phone = model.Phone?.Trim() ?? string.Empty;

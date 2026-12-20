@@ -11,7 +11,10 @@
     <h1 id="dashboard-title">خوش آمدید، @Model</h1>
     <p>سفارش‌های امروز، وضعیت تولید و برنامهٔ تحویل</p>
     <div class="dashboard-intro-actions">
-        <a class="btn btn-primary" asp-controller="Orders" asp-action="Create"><icon name="plus" size="sm" />ثبت سفارش</a>
+        @if (!User.IsInRole("OrderManager") || User.IsInRole("Admin"))
+        {
+            <a class="btn btn-primary" asp-controller="Orders" asp-action="Create"><icon name="plus" size="sm" />ثبت سفارش</a>
+        }
         <a class="btn btn-light" asp-controller="Orders" asp-action="Index">مشاهدهٔ سفارش‌ها<icon name="arrow-left" size="sm" /></a>
     </div>
 </section>
