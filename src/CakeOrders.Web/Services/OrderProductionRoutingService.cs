@@ -22,6 +22,9 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db, IOptio
         DateTime now,
         CancellationToken cancellationToken)
     {
+        if (order.PayAtRahkaranCashier)
+            return false;
+
         var hasRequiredDeposit = order.RequestedDepositAmount > 0 &&
             order.DepositAmount >= order.RequestedDepositAmount;
 

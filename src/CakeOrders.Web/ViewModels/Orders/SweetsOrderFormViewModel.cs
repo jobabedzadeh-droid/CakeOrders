@@ -6,6 +6,8 @@ namespace CakeOrders.Web.ViewModels.Orders;
 
 public sealed class SweetsOrderFormViewModel
 {
+    public bool PayAtRahkaranCashier { get; set; }
+
     public long Id { get; set; }
 
     public string? OrderNumber { get; set; }

@@ -491,6 +491,9 @@ namespace CakeOrders.Infrastructure.Data.Migrations
                     b.Property<string>("WritingLocation")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<bool>("PayAtRahkaranCashier")
+                        .HasColumnType("bit");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId");
@@ -916,6 +919,9 @@ namespace CakeOrders.Infrastructure.Data.Migrations
 
                     b.Property<int>("WorkshopLeadMinutes")
                         .HasColumnType("int");
+
+                    b.Property<bool>("AllowRahkaranCashierOrders")
+                        .HasColumnType("bit");
 
                     b.HasKey("Id");
 

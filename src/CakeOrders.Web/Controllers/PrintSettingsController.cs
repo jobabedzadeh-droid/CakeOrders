@@ -21,6 +21,7 @@ public sealed class PrintSettingsController(
         var settings = await notificationDispatcher.GetOrCreatePrintSettingsAsync(cancellationToken);
         return View(new PrintSettingsViewModel
         {
+            AllowRahkaranCashierOrders = settings.AllowRahkaranCashierOrders,
             RequireWorkshopConfirmation = settings.RequireWorkshopConfirmation,
             WorkshopLeadMinutes = settings.WorkshopLeadMinutes,
             MinimumDeliveryDays = settings.MinimumDeliveryDays,
@@ -31,6 +32,19 @@ public sealed class PrintSettingsController(
             WhatsAppNumber = settings.WhatsAppNumber,
             Address = settings.Address
         });
+    }
+
+    [HttpPost]
+    [Authorize(Roles = AppRoles.Admin)]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveRahkaranCashierPermission(bool allowRahkaranCashierOrders, CancellationToken ct)
+    {
+        var settings = await notificationDispatcher.GetOrCreatePrintSettingsAsync(ct);
+        settings.AllowRahkaranCashierOrders = allowRahkaranCashierOrders;
+        settings.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        TempData["Success"] = "مجوز ثبت سفارش با پرداخت در صندوق راهکاران ذخیره شد.";
+        return RedirectToAction(nameof(Index));
     }
 
     [HttpPost]

@@ -51,10 +51,22 @@
     </div></section>
     <section class="form-panel"><h2>پرداخت</h2><div class="form-grid">
         <div class="field">
-            <label asp-for="RequestedDepositAmount">مبلغ بیعانه درخواستی (۵۰٪ خودکار)</label>
+                @if (ViewBag.AllowRahkaranCashierOrder is true)
+                {
+                    if (ViewBag.CashierOnlyOrderManager is true)
+                    {
+                        <input asp-for="PayAtRahkaranCashier" type="hidden" />
+                        <p>این سفارش با بیعانهٔ صفر برای دریافت وجه به راهکاران ارسال می‌شود.</p>
+                    }
+                    else
+                    {
+                        <label><input asp-for="PayAtRahkaranCashier" /> پرداخت در صندوق راهکاران (بیعانهٔ صفر)</label>
+                    }
+                }
+            <label asp-for="RequestedDepositAmount">مبلغ بیعانهٔ درخواستی</label>
             <input asp-for="RequestedDepositAmount" data-money type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
             <small id="employeeDiscountHint" hidden></small>
-            <small id="autoDepositHint">مبلغ کل: <strong id="calculatedTotalDisplay">@Model.CalculatedTotal.ToString("N0")</strong> · بیعانه به‌صورت خودکار ۵۰٪ مبلغ کل محاسبه می‌شود و امکان تغییر ندارد.</small>
+            <small id="autoDepositHint">مبلغ کل: <strong id="calculatedTotalDisplay">@Model.CalculatedTotal.ToString("N0")</strong></small>
             <span asp-validation-for="RequestedDepositAmount"></span>
         </div>
         <div class="field"><label asp-for="ReferrerCode"></label><input asp-for="ReferrerCode" placeholder="کد معرف" autocomplete="off" /><span id="referrerName" class="referrer-feedback" aria-live="polite"></span></div>
@@ -149,6 +161,8 @@ body.customer-modal-open { overflow:hidden; }
     const weightInput = document.getElementById('RequestedWeightKg');
     const pricePerKgInput = document.getElementById('PricePerKg');
     const depositInput = document.getElementById('RequestedDepositAmount');
+    const payAtRahkaran = document.getElementById('PayAtRahkaranCashier');
+    const useRahkaranCashier = () => payAtRahkaran?.type === 'hidden' || payAtRahkaran?.checked === true;
     const calculatedTotalDisplay = document.getElementById('calculatedTotalDisplay');
     let employeeCustomer = false;
     const employeeDiscountHint = document.getElementById('employeeDiscountHint');
@@ -162,7 +176,7 @@ body.customer-modal-open { overflow:hidden; }
         employeeDiscountHint.hidden = !employeeCustomer;
         employeeDiscountHint.textContent = employeeCustomer
             ? `تخفیف همکار (۵٪) ${discount.toLocaleString('fa-IR')} ریال` : '';
-        const half = Math.round(total * 0.5);
+        const half = useRahkaranCashier() ? 0 : Math.round(total * 0.5);
         MoneyInputs.setValue(depositInput, half);
         if (calculatedTotalDisplay) {
             calculatedTotalDisplay.textContent = Math.round(total).toLocaleString('fa-IR');
@@ -173,6 +187,7 @@ body.customer-modal-open { overflow:hidden; }
         weightInput.addEventListener('change', syncAutoDepositAmount);
         pricePerKgInput.addEventListener('input', syncAutoDepositAmount);
         pricePerKgInput.addEventListener('change', syncAutoDepositAmount);
+        payAtRahkaran?.addEventListener('change', syncAutoDepositAmount);
         depositInput.addEventListener('input', syncAutoDepositAmount);
         syncAutoDepositAmount();
     }

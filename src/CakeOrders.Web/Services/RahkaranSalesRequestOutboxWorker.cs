@@ -187,8 +187,13 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         try
         {
             var order = entry.Order;
-            if (order.Status is OrderStatus.PendingReview or OrderStatus.Cancelled or OrderStatus.Rejected)
+            if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected ||
+                (order.Status == OrderStatus.PendingReview && !order.PayAtRahkaranCashier))
                 throw new InvalidOperationException("درخواست فروش فقط برای سفارش تأییدشده یا ارسال‌شده به کارگاه مجاز است.");
+
+            if (order.PayAtRahkaranCashier &&
+                (!_options.UseRetailSalesOrderApi || order.RequestedDepositAmount != 0 || order.PaidAmount != 0 || order.DepositAmount != 0))
+                throw new InvalidOperationException("ارسال سفارش صندوق فقط در حالت خرده‌فروشی و بدون دریافت وجه امکان‌پذیر است.");
 
             if (await db.OrderCashPayments.AsNoTracking().AnyAsync(x =>
                     x.OrderId == order.Id && x.Purpose == PaymentPurpose.Deposit &&
@@ -387,7 +392,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         }
 
         var document = BuildRetailDocument(order, settings, _options, customerId, productId, unitId, sweetsItems);
-        var receipts = await BuildRetailReceiptsAsync(db, order, settings, ct);
+        var receipts = order.PayAtRahkaranCashier ? [] : await BuildRetailReceiptsAsync(db, order, settings, ct);
         var request = new RahkaranRetailSaveSalesOrderRequest { Document = document, Receipts = receipts };
         var policy = document.Policies.SingleOrDefault();
 
@@ -425,6 +430,9 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         if (!calculated.Succeeded || calculated.NetPrice is not decimal remoteNet)
             throw new InvalidOperationException(
                 $"راهکاران مبلغ خالص سفارش را در مرحلهٔ محاسبه برنگرداند (HTTP {calculated.HttpStatusCode}).");
+
+        if (order.PayAtRahkaranCashier && calculated.CalculatedPrePayment != 0)
+            throw new InvalidOperationException("راهکاران پیش‌دریافت صفر را تأیید نکرد. سیاست پیش‌دریافت فروشگاه را بررسی کنید.");
 
         if (remoteNet != order.FinalAmount)
         {
@@ -505,7 +513,7 @@ public sealed class RahkaranSalesRequestOutboxWorker(
         var prePaymentPercent = Math.Clamp(options.RetailPrePaymentPercent, 0m, 100m);
         var calculatedPrePayment = Math.Round(order.FinalAmount * prePaymentPercent / 100m, 0, MidpointRounding.AwayFromZero);
 
-        var policies = options.RetailIncludePrePaymentPolicy
+        var policies = !order.PayAtRahkaranCashier && options.RetailIncludePrePaymentPolicy
             ? new List<RahkaranRetailPolicy>
             {
                 RahkaranRetailPolicy.CreatePercentagePrePayment(

@@ -67,8 +67,10 @@ public sealed class Order
     public ICollection<OrderStatusHistory> StatusHistory { get; set; } = new List<OrderStatusHistory>();
     public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
     public ICollection<ProductionTask> ProductionTasks { get; set; } = new List<ProductionTask>();
+    public bool PayAtRahkaranCashier { get; set; }
+
     public bool CanPrintSlips =>
-        Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) &&
+        !PayAtRahkaranCashier && Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) &&
         (RequestedDepositAmount > 0
             ? DepositAmount >= RequestedDepositAmount
             : Status != OrderStatus.PendingReview);

@@ -5,6 +5,8 @@ namespace CakeOrders.Web.ViewModels.PrintSettings;
 
 public sealed class PrintSettingsViewModel
 {
+    public bool AllowRahkaranCashierOrders { get; set; }
+
     [Required(ErrorMessage = "عنوان فروشگاه الزامی است.")]
     [MaxLength(200)]
     public string StoreTitle { get; set; } = "کیک و شیرینی پدیده";

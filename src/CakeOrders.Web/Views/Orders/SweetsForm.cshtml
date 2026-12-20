@@ -185,11 +185,23 @@
                 <span asp-validation-for="DesignNotes"></span>
             </div>
             <div class="field">
-                <label asp-for="RequestedDepositAmount">مبلغ بیعانه درخواستی (۵۰٪ خودکار)</label>
+                @if (ViewBag.AllowRahkaranCashierOrder is true)
+                {
+                    if (ViewBag.CashierOnlyOrderManager is true)
+                    {
+                        <input asp-for="PayAtRahkaranCashier" type="hidden" />
+                        <p>این سفارش با بیعانهٔ صفر برای دریافت وجه به راهکاران ارسال می‌شود.</p>
+                    }
+                    else
+                    {
+                        <label><input asp-for="PayAtRahkaranCashier" /> پرداخت در صندوق راهکاران (بیعانهٔ صفر)</label>
+                    }
+                }
+                <label asp-for="RequestedDepositAmount">مبلغ بیعانهٔ درخواستی</label>
                 <input asp-for="RequestedDepositAmount" data-money type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
                 <small id="employeeDiscountHint" hidden></small>
                 <small id="autoDepositHint">
-                    مبلغ کل: <strong id="calculatedTotalDisplay">@Model.CalculatedTotal.ToString("N0")</strong> · بیعانه به‌صورت خودکار ۵۰٪ مبلغ کل محاسبه می‌شود.
+                    مبلغ کل: <strong id="calculatedTotalDisplay">@Model.CalculatedTotal.ToString("N0")</strong>
                     @if (isEdit && Model.ExistingDepositAmount > 0)
                     {
                         <span>(بیعانه پرداخت‌شده: @Model.ExistingDepositAmount.ToString("N0") ریال)</span>
@@ -367,6 +379,8 @@
     const addEmptyRowBtn = document.getElementById('addEmptySweetsRow');
     const tbody = document.getElementById('sweetsItemsBody');
     const depositInput = document.getElementById('RequestedDepositAmount');
+    const payAtRahkaran = document.getElementById('PayAtRahkaranCashier');
+    const useRahkaranCashier = () => payAtRahkaran?.type === 'hidden' || payAtRahkaran?.checked === true;
     const calculatedTotalDisplay = document.getElementById('calculatedTotalDisplay');
     const employeeDiscountHint = document.getElementById('employeeDiscountHint');
     let employeeCustomer = @(Model.HasEmployeeDiscount ? "true" : "false");
@@ -540,6 +554,8 @@
         });
     }
 
+    payAtRahkaran?.addEventListener('change', updateTotals);
+
     function updateTotals() {
         const rows = Array.from(tbody.querySelectorAll('tr'));
         let activeRows = 0;
@@ -583,7 +599,7 @@
         summaryGrandTotal.textContent = pricesIncomplete ? 'در انتظار قیمت کالاها' : `${fmtInt(grandTotal)} ریال`;
         calculatedTotalDisplay.textContent = pricesIncomplete ? "—" : fmtInt(grandTotal);
 
-        const autoDeposit = Math.round(grandTotal * 0.5);
+        const autoDeposit = useRahkaranCashier() ? 0 : Math.round(grandTotal * 0.5);
         const effectiveDeposit = isEdit
             ? Math.max(existingDepositAmount, Math.min(grandTotal, autoDeposit))
             : autoDeposit;

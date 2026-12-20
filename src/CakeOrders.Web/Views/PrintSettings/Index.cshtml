@@ -111,3 +111,17 @@
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
 }
+
+@if (User.IsInRole("Admin"))
+{
+    <section class="form-panel">
+        <h2>پرداخت سفارش در صندوق راهکاران</h2>
+        <form asp-action="SaveRahkaranCashierPermission" method="post">
+            <label>
+                <input asp-for="AllowRahkaranCashierOrders" />
+                مسئول سفارشات بتواند سفارش را با بیعانهٔ صفر برای دریافت وجه به راهکاران بفرستد
+            </label>
+            <div class="form-actions"><button class="btn btn-primary" type="submit">ذخیرهٔ مجوز</button></div>
+        </form>
+    </section>
+}

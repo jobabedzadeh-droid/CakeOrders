@@ -16,7 +16,7 @@
         <h1>@(permissions.IsOrderManager && !permissions.IsAdmin ? "پنل بررسی سفارش‌ها" : "مدیریت سفارش‌ها")</h1>
     </div>
 
-    @if (permissions.IsOperator)
+    @if (permissions.IsOperator || ViewBag.AllowRahkaranCashierOrder is true)
     {
         <a class="btn btn-primary" asp-action="Create"><icon name="plus" size="sm" />ثبت سفارش</a>
     }

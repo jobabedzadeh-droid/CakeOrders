@@ -7,16 +7,18 @@
     var cake = Model.CakeType switch { CakeType.Cream => "خامه‌ای", CakeType.SemiFondant => "نیمه فوندانت", _ => "تمام فوندانت" };
     var isWorkshopMember = ViewBag.IsWorkshopMember as bool? == true;
     var perms = ViewBag.UserPermissions as CakeOrders.Web.Services.UserPermissionSnapshot;
-    var canEditOrders = perms?.CanEditOrders ?? false;
+    var canEditOrders = !Model.PayAtRahkaranCashier && perms?.CanEditOrders == true;
     var canCancelOrders = perms?.CanCancelOrders ?? false;
     var canPrintSlip = perms?.CanPrintOrderSlip == true || (perms?.IsOperator == true && perms.UserId == Model.CreatedByUserId);
     var creatorName = ViewBag.CreatorDisplayName as string ?? "نامشخص";
     var canCompleteRouting =
-        perms?.IsOperator == true &&
+        !Model.PayAtRahkaranCashier && perms?.IsOperator == true &&
         Model.Status == OrderStatus.PendingReview &&
         ((Model.RequestedDepositAmount > 0 && Model.DepositAmount >= Model.RequestedDepositAmount) ||
          (Model.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(Model.ReferrerCode)));
-    var statusText = Model.Status == OrderStatus.PendingReview && Model.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(Model.ReferrerCode)
+    var statusText = Model.PayAtRahkaranCashier && Model.Status == OrderStatus.PendingReview
+        ? (string.IsNullOrWhiteSpace(Model.RahkaranSalesRequestId) ? "در انتظار ارسال به صندوق راهکاران" : "ارسال‌شده به صندوق راهکاران")
+        : Model.Status == OrderStatus.PendingReview && Model.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(Model.ReferrerCode)
         ? "در انتظار ثبت کد معرف"
         : Model.Status == OrderStatus.PendingReview && Model.RequestedDepositAmount == 0
             ? "در انتظار ارجاع به کارگاه"
@@ -56,6 +58,10 @@
     }
 </section>
 
+@if (Model.PayAtRahkaranCashier)
+{
+    <p class="alert-info">دریافت وجه این سفارش در صندوق راهکاران انجام می‌شود. دریافتی‌های ثبت‌شده در راهکاران در مبالغ این صفحه منعکس نمی‌شوند.</p>
+}
 <div class="order-detail-actions" aria-label="عملیات سفارش">
     @if (canCompleteRouting)
     {
@@ -68,7 +74,7 @@
             </button>
         </form>
     }
-    @if (perms?.IsOperator == true && Model.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) && Model.RemainingAmount > 0)
+    @if (!Model.PayAtRahkaranCashier && perms?.IsOperator == true && Model.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) && Model.RemainingAmount > 0)
     {
         <a asp-controller="OrderPayments" asp-action="Checkout" asp-route-orderId="@Model.Id"
            class="btn @(canCompleteRouting ? "btn-secondary" : "btn-primary")">

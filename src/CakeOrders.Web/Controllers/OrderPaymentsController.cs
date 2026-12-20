@@ -30,6 +30,7 @@ public sealed class OrderPaymentsController(
 
         var order = await db.Orders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == orderId, cancellationToken);
         if (order is null) return NotFound();
+        if (order.PayAtRahkaranCashier) return Forbid();
         if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount <= 0)
             return RedirectToAction("Details", "Orders", new { id = orderId });
 
@@ -83,6 +84,7 @@ public sealed class OrderPaymentsController(
             $"SELECT * FROM [Orders] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {orderId}")
             .SingleOrDefaultAsync(cancellationToken);
         if (order is null) return NotFound();
+        if (order.PayAtRahkaranCashier) return Forbid();
 
         var existing = await db.OrderCashPayments.AsNoTracking()
             .FirstOrDefaultAsync(x => x.IdempotencyKey == idempotencyKey, cancellationToken);
@@ -201,6 +203,8 @@ public sealed class OrderPaymentsController(
 
         if (order is null)
             return NotFound();
+        if (order.PayAtRahkaranCashier)
+            return Forbid();
 
         if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount <= 0)
         {
@@ -254,6 +258,8 @@ public sealed class OrderPaymentsController(
 
         if (order is null)
             return NotFound();
+        if (order.PayAtRahkaranCashier)
+            return Forbid();
 
         if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected || order.RemainingAmount <= 0)
         {
@@ -375,6 +381,9 @@ public sealed class OrderPaymentsController(
         var order = await db.Orders
             .FromSqlInterpolated($"SELECT * FROM [Orders] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {previous.OrderId}")
             .SingleAsync(cancellationToken);
+
+        if (order.PayAtRahkaranCashier)
+            return Forbid();
 
         var hasUnresolved = await db.PaymentTransactions.AnyAsync(x =>
             x.OrderId == order.Id &&

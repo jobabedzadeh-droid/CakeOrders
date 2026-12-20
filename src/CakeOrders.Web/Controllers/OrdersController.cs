@@ -34,6 +34,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
       int pageSize = 20,
       CancellationToken cancellationToken = default)
     {
+        ViewBag.AllowRahkaranCashierOrder = IsCashierOnlyOrderManager && await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
         pageSize = pageSize is 10 or 20 or 50 or 100 ? pageSize : 20;
 
         page = Math.Max(1, page);
@@ -125,26 +126,42 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         return View(model);
     }
 
+    private bool IsCashierOnlyOrderManager =>
+        User.IsInRole(AppRoles.OrderManager) && !User.IsInRole(AppRoles.Admin);
+
+    private Task<bool> IsRahkaranCashierOrderAllowedAsync(CancellationToken ct) =>
+        rahkaranOptions.Value.Enabled && rahkaranOptions.Value.UseRetailSalesOrderApi &&
+        rahkaranOptions.Value.SalesRequestDispatchEnabled &&
+        (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager))
+            ? db.PrintSettings.AsNoTracking().Where(x => x.Id == 1)
+                .Select(x => x.AllowRahkaranCashierOrders).SingleOrDefaultAsync(ct)
+            : Task.FromResult(false);
+
     [HttpGet]
-    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> Create(CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
+        if (IsCashierOnlyOrderManager && !await IsRahkaranCashierOrderAllowedAsync(cancellationToken))
+            return Forbid();
+
 
         return View();
     }
 
     [HttpGet]
-    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> CreateBirthdayCake(
     CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
+        if (IsCashierOnlyOrderManager && !await IsRahkaranCashierOrderAllowedAsync(cancellationToken))
+            return Forbid();
+
 
         var model = new OrderCreateViewModel
         {
+            PayAtRahkaranCashier = IsCashierOnlyOrderManager,
             DeliveryAt = await EarliestDeliveryDateAsync(cancellationToken) + DateTime.Now.AddHours(2).TimeOfDay
         };
 
@@ -157,6 +174,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         OrderCreateViewModel model,
         CancellationToken cancellationToken)
     {
+        ViewBag.AllowRahkaranCashierOrder = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+        ViewBag.CashierOnlyOrderManager = IsCashierOnlyOrderManager;
         ViewBag.EarliestDelivery = await EarliestDeliveryDateAsync(cancellationToken);
         model.DraftImageBaseUrl = GetDraftImageBaseUrl();
         model.ProductionBranches = await db.Branches
@@ -221,11 +240,13 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequestSizeLimit(6 * 1024 * 1024)]
-    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> UploadDraftImage(IFormFile? file, CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
+        if (IsCashierOnlyOrderManager && !await IsRahkaranCashierOrderAllowedAsync(cancellationToken))
+            return Forbid();
+
 
         if (file is null || file.Length == 0)
             return BadRequest(new { success = false, message = "فایلی برای بارگذاری انتخاب نشده است." });
@@ -269,10 +290,14 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequestSizeLimit(11 * 1024 * 1024)]
-    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> CreateBirthdayCake(OrderCreateViewModel model, CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
+        var cashierOrderAllowed = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+        if ((model.PayAtRahkaranCashier && !cashierOrderAllowed) ||
+            (IsCashierOnlyOrderManager && (!cashierOrderAllowed || !model.PayAtRahkaranCashier)))
             return Forbid();
 
         await ValidateMinimumDeliveryAsync(model.DeliveryAt, cancellationToken);
@@ -427,7 +452,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         var employeeDiscount = await CalculateEmployeeDiscountAsync(selectedCustomer, model.CalculatedTotal, cancellationToken);
         var finalAmount = model.CalculatedTotal - employeeDiscount;
-        var autoDepositAmount = Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
+        var autoDepositAmount = model.PayAtRahkaranCashier ? 0m : Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
         model.RequestedDepositAmount = autoDepositAmount;
         ModelState.Remove(nameof(model.RequestedDepositAmount));
 
@@ -517,6 +542,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             Discount = employeeDiscount,
             FinalAmount = finalAmount,
             RequestedDepositAmount = model.RequestedDepositAmount,
+            PayAtRahkaranCashier = model.PayAtRahkaranCashier,
             DepositAmount = 0,
             ReferrerCode = model.ReferrerCode?.Trim(),
             ReferrerId = referrerId
@@ -527,7 +553,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             NewStatus = order.Status,
             ChangedAtUtc = DateTime.UtcNow,
             ChangedByUserId = User.FindFirstValue(ClaimTypes.NameIdentifier),
-            Note = model.RequestedDepositAmount > 0
+            Note = order.PayAtRahkaranCashier
+                ? "ثبت بدون دریافت وجه؛ در صف ارسال به صندوق راهکاران"
+                : model.RequestedDepositAmount > 0
                 ? "ثبت سفارش؛ در انتظار پرداخت کامل بیعانه و ارجاع خودکار به کارگاه"
                 : "ثبت سفارش بدون بیعانه؛ تا ثبت معرف معتبر به کارگاه ارجاع نمی‌شود"
         });
@@ -540,7 +568,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             db.Orders.Add(order);
             await db.SaveChangesAsync(cancellationToken);
 
-            if (order.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(order.ReferrerCode))
+            if (order.PayAtRahkaranCashier)
+                await RahkaranSalesRequestOutboxEnqueuer.EnqueueIfMissingAsync(db, order.Id, order.CreatedAtUtc, cancellationToken);
+            else if (order.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(order.ReferrerCode))
             {
                 var routed = await productionRouting.TryRouteBirthdayCakeAsync(
                     order,
@@ -574,6 +604,12 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             : order.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(order.ReferrerCode)
                 ? $"سفارش {order.OrderNumber} ثبت شد؛ تا ثبت کد معرف معتبر به کارگاه ارجاع نمی‌شود."
                 : $"سفارش {order.OrderNumber} ثبت شد؛ پس از پرداخت کامل بیعانه به کارگاه ارجاع خواهد شد.";
+        if (order.PayAtRahkaranCashier)
+        {
+            TempData["Success"] = "سفارش با بیعانهٔ صفر ثبت شد و در صف ارسال به صندوق راهکاران قرار گرفت.";
+            return RedirectToAction(nameof(Details), new { id = order.Id });
+        }
+
         return RedirectToAction("Checkout", "OrderPayments", new { orderId = order.Id });
     }
 
@@ -899,6 +935,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         if (order is null)
             return NotFound();
+        if (order.PayAtRahkaranCashier)
+            return Forbid();
+
 
         if (order.Kind != OrderKind.BirthdayCake)
             return BadRequest("این سفارش از نوع کیک تولد نیست.");
@@ -1129,14 +1168,17 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
 
     [HttpGet]
-    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> CreateSweets(CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
+        if (IsCashierOnlyOrderManager && !await IsRahkaranCashierOrderAllowedAsync(cancellationToken))
+            return Forbid();
+
 
         var model = new SweetsOrderFormViewModel
         {
+            PayAtRahkaranCashier = IsCashierOnlyOrderManager,
             DeliveryAt = await EarliestDeliveryDateAsync(cancellationToken) + DateTime.Now.AddHours(2).TimeOfDay
         };
         await PopulateSweetsFormAsync(model, cancellationToken);
@@ -1171,12 +1213,16 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = AppRoles.EntryRoles)]
     public async Task<IActionResult> CreateSweets(
         SweetsOrderFormViewModel model,
         CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
+            return Forbid();
+
+        var cashierOrderAllowed = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+        if ((model.PayAtRahkaranCashier && !cashierOrderAllowed) ||
+            (IsCashierOnlyOrderManager && (!cashierOrderAllowed || !model.PayAtRahkaranCashier)))
             return Forbid();
 
         await ValidateMinimumDeliveryAsync(model.DeliveryAt, cancellationToken);
@@ -1251,7 +1297,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         var employeeDiscount = await CalculateEmployeeDiscountAsync(selectedCustomer, gross, cancellationToken);
         model.HasEmployeeDiscount = employeeDiscount > 0;
         var finalAmount = gross - employeeDiscount;
-        var autoDepositAmount = Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
+        var autoDepositAmount = model.PayAtRahkaranCashier ? 0m : Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
         model.RequestedDepositAmount = autoDepositAmount;
         ModelState.Remove(nameof(model.RequestedDepositAmount));
 
@@ -1285,6 +1331,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             Discount = employeeDiscount,
             FinalAmount = finalAmount,
             RequestedDepositAmount = autoDepositAmount,
+            PayAtRahkaranCashier = model.PayAtRahkaranCashier,
             DepositAmount = 0m,
             ReferrerCode = string.IsNullOrWhiteSpace(model.ReferrerCode) ? null : model.ReferrerCode.Trim(),
             ReferrerId = referrerId,
@@ -1297,7 +1344,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             NewStatus = order.Status,
             ChangedAtUtc = now,
             ChangedByUserId = actorUserId,
-            Note = autoDepositAmount > 0
+            Note = order.PayAtRahkaranCashier
+                ? "ثبت بدون دریافت وجه؛ در صف ارسال به صندوق راهکاران"
+                : autoDepositAmount > 0
                 ? "ثبت سفارش شیرینی؛ در انتظار پرداخت کامل بیعانه و ارجاع خودکار به کارگاه"
                 : "ثبت سفارش شیرینی بدون بیعانه؛ تا ثبت معرف معتبر به کارگاه ارجاع نمی‌شود"
         });
@@ -1309,7 +1358,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             db.Orders.Add(order);
             await db.SaveChangesAsync(cancellationToken);
 
-            if (order.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(order.ReferrerCode))
+            if (order.PayAtRahkaranCashier)
+                await RahkaranSalesRequestOutboxEnqueuer.EnqueueIfMissingAsync(db, order.Id, order.CreatedAtUtc, cancellationToken);
+            else if (order.RequestedDepositAmount == 0 && !string.IsNullOrWhiteSpace(order.ReferrerCode))
             {
                 var routed = await productionRouting.TryRouteOrderAsync(
                     order,
@@ -1342,6 +1393,12 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             : order.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(order.ReferrerCode)
                 ? $"سفارش شیرینی {order.OrderNumber} ثبت شد؛ تا ثبت کد معرف معتبر به کارگاه ارجاع نمی‌شود."
                 : $"سفارش شیرینی {order.OrderNumber} ثبت شد؛ پس از پرداخت کامل بیعانه به کارگاه‌های مربوطه ارجاع خواهد شد.";
+
+        if (order.PayAtRahkaranCashier)
+        {
+            TempData["Success"] = "سفارش با بیعانهٔ صفر ثبت شد و در صف ارسال به صندوق راهکاران قرار گرفت.";
+            return RedirectToAction(nameof(Details), new { id = order.Id });
+        }
 
         return RedirectToAction("Checkout", "OrderPayments", new { orderId = order.Id });
     }
@@ -1421,6 +1478,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         if (order is null)
             return NotFound();
+        if (order.PayAtRahkaranCashier)
+            return Forbid();
+
         if (model.DeliveryAt.Date != DateTime.SpecifyKind(order.DeliveryAt, DateTimeKind.Utc).ToLocalTime().Date)
             await ValidateMinimumDeliveryAsync(model.DeliveryAt, cancellationToken);
 
@@ -1573,7 +1633,11 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         CancellationToken cancellationToken)
     {
         if (model.Id == 0)
+        {
             ViewBag.EarliestDelivery = await EarliestDeliveryDateAsync(cancellationToken);
+            ViewBag.AllowRahkaranCashierOrder = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+            ViewBag.CashierOnlyOrderManager = IsCashierOnlyOrderManager;
+        }
 
         var branches = await db.Branches
             .AsNoTracking()
@@ -2071,6 +2135,9 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
         if (order is null)
             return NotFound();
+        if (order.PayAtRahkaranCashier)
+            return Forbid();
+
 
         if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected)
         {
@@ -2126,7 +2193,8 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             order.RahkaranCustomerId = parsedCustomerId.ToString(CultureInfo.InvariantCulture);
         }
 
-        if (order.Status is OrderStatus.PendingReview or OrderStatus.Cancelled or OrderStatus.Rejected)
+        if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected ||
+            (order.Status == OrderStatus.PendingReview && !order.PayAtRahkaranCashier))
         {
             TempData["Error"] = "ارسال مجدد به راهکاران فقط برای سفارش تأییدشده یا ارسال‌شده به کارگاه مجاز است.";
             return RedirectToAction(nameof(Details), new { id });

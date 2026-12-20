@@ -6,6 +6,8 @@ namespace CakeOrders.Web.ViewModels.Orders;
 
 public class OrderCreateViewModel
 {
+    public bool PayAtRahkaranCashier { get; set; }
+
     [Display(Name = "شعبه تولیدکننده")]
     [Range(1, long.MaxValue, ErrorMessage = "شعبه تولیدکننده را انتخاب کنید.")]
     public long ProductionBranchId { get; set; }
