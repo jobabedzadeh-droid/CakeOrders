@@ -44,7 +44,6 @@
         <input type="hidden" asp-for="ProductionBranchId" />
     }
 
-    <div asp-validation-summary="All" class="validation-summary" role="alert" aria-live="assertive"></div>
 
     <section class="form-panel">
         <h2>اطلاعات پایه و مشتری</h2>
@@ -180,10 +179,6 @@
                 <span asp-validation-for="DesignNotes"></span>
             </div>
             <div class="field">
-                @if (ViewBag.PayAtRahkaranCashier is true)
-                {
-                    <small>دریافت وجه این سفارش در صندوق راهکاران انجام می‌شود.</small>
-                }
                 <label asp-for="RequestedDepositAmount">مبلغ بیعانهٔ درخواستی</label>
                 <input asp-for="RequestedDepositAmount" data-money type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
                 <small id="employeeDiscountHint" hidden></small>

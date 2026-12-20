@@ -7,7 +7,7 @@
 }
 <div class="page-heading"><div><h1>ثبت سفارش کیک تولد</h1><p>مشتری، زمان تحویل و مشخصات کیک را وارد کنید.</p></div><a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a></div>
 <form asp-action="CreateBirthdayCake" method="post" enctype="multipart/form-data" class="order-form" data-draft-image-base-url="@Model.DraftImageBaseUrl">
-    <div asp-validation-summary="All" class="validation-summary" role="alert" aria-live="assertive"></div>
+
     <section class="form-panel"><h2>اطلاعات پایه</h2><div class="form-grid">
         <input asp-for="CustomerId" type="hidden" />
         <input asp-for="CustomerName" type="hidden" />
@@ -51,10 +51,6 @@
     </div></section>
     <section class="form-panel"><h2>پرداخت</h2><div class="form-grid">
         <div class="field">
-                @if (ViewBag.PayAtRahkaranCashier is true)
-                {
-                    <small>دریافت وجه این سفارش در صندوق راهکاران انجام می‌شود.</small>
-                }
                 <label asp-for="RequestedDepositAmount">مبلغ بیعانهٔ درخواستی</label>
             <input asp-for="RequestedDepositAmount" data-money type="number" min="0" step="1" readonly="readonly" tabindex="-1" class="is-readonly" />
             <small id="employeeDiscountHint" hidden></small>
