@@ -425,20 +425,6 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
                 "برای شعبه انتخاب‌شده کارگاه فعال «کیک‌سازی» تعریف نشده است.");
         }
 
-        if (isRetailMode && rahkaranOptions.Value.Enabled)
-        {
-            var price = await ReadBirthdayCakePriceAsync(rahkaranSettings, model.CakeType, cancellationToken);
-            if (price is not > 0)
-                ModelState.AddModelError(nameof(model.PricePerKg), "قیمت این نوع کیک از راهکاران دریافت نشد.");
-            else if (model.PricePerKg != price.Value)
-            {
-                model.PricePerKg = price.Value;
-                ModelState.Remove(nameof(model.PricePerKg));
-                ModelState.AddModelError(nameof(model.PricePerKg),
-                    $"قیمت هر کیلو به {price.Value:N0} ریال به‌روز شد. مبلغ جدید را بررسی و دوباره ثبت کنید.");
-            }
-        }
-
         var employeeDiscount = await CalculateEmployeeDiscountAsync(selectedCustomer, model.CalculatedTotal, cancellationToken);
         var finalAmount = model.CalculatedTotal - employeeDiscount;
         var autoDepositAmount = Math.Round(Math.Max(0m, finalAmount) * 0.5m, 0, MidpointRounding.AwayFromZero);
@@ -1155,38 +1141,6 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         };
         await PopulateSweetsFormAsync(model, cancellationToken);
         return View("SweetsForm", model);
-    }
-
-    [HttpGet]
-    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public async Task<IActionResult> BirthdayCakePrice(CakeType cakeType, CancellationToken cancellationToken)
-    {
-        if (await IsWorkshopMemberAsync(cancellationToken))
-            return Forbid();
-        if (!ModelState.IsValid || !rahkaranOptions.Value.Enabled || !rahkaranOptions.Value.UseRetailSalesOrderApi)
-            return NotFound();
-
-        var settings = await db.RahkaranIntegrationSettings.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.Id == 1, cancellationToken);
-        var price = await ReadBirthdayCakePriceAsync(settings, cakeType, cancellationToken);
-        return price is > 0 ? Json(new { unitPrice = price }) : UnprocessableEntity();
-    }
-
-    private async Task<decimal?> ReadBirthdayCakePriceAsync(
-        RahkaranIntegrationSettings? settings, CakeType cakeType, CancellationToken ct)
-    {
-        var (productId, unitId) = cakeType switch
-        {
-            CakeType.Cream => (settings?.CreamCakeProductId, settings?.CreamCakeUnitId),
-            CakeType.SemiFondant => (settings?.SemiFondantCakeProductId, settings?.SemiFondantCakeUnitId),
-            CakeType.FullFondant => (settings?.FullFondantCakeProductId, settings?.FullFondantCakeUnitId),
-            _ => (null, null)
-        };
-        if (productId is not > 0 || unitId is not > 0)
-            return null;
-
-        var key = (productId.Value, unitId.Value);
-        return (await pricing.ReadAsync([key], ct)).GetValueOrDefault(key);
     }
 
     [HttpGet]
