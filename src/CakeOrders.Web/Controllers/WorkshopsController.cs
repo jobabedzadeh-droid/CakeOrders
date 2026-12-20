@@ -68,6 +68,49 @@ public sealed class WorkshopsController(
         return View(model);
     }
 
+    [HttpGet]
+    public Task<IActionResult> Create(CancellationToken ct) =>
+        RenderCreateAsync(new CreateWorkshopViewModel(), ct);
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(CreateWorkshopViewModel model, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+            return await RenderCreateAsync(model, ct);
+
+        var name = model.Name.Trim();
+        if (!await db.Branches.AnyAsync(x => x.Id == model.BranchId && x.IsActive, ct))
+            ModelState.AddModelError(nameof(model.BranchId), "یک شعبهٔ فعال انتخاب کنید.");
+        if (await db.Workshops.AnyAsync(x => x.BranchId == model.BranchId && x.Name == name, ct))
+            ModelState.AddModelError(nameof(model.Name), "کارگاهی با این نام در این شعبه ثبت شده است.");
+
+        if (!ModelState.IsValid)
+            return await RenderCreateAsync(model, ct);
+
+        db.Workshops.Add(new Workshop { BranchId = model.BranchId, Name = name });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
+        {
+            ModelState.AddModelError(nameof(model.Name), "کارگاهی با این نام در این شعبه ثبت شده است.");
+            return await RenderCreateAsync(model, ct);
+        }
+
+        TempData["SuccessMessage"] = $"کارگاه «{name}» ثبت شد.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    private async Task<IActionResult> RenderCreateAsync(CreateWorkshopViewModel model, CancellationToken ct)
+    {
+        var branches = await db.Branches.AsNoTracking().Where(x => x.IsActive)
+            .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name }).ToListAsync(ct);
+        model.Branches = new SelectList(branches, "Id", "Name", model.BranchId);
+        return View("Create", model);
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> SetActive(
