@@ -21,7 +21,7 @@
         <div>مشتری <strong>@order.CustomerName</strong></div>
         <div>ثبت‌کننده <strong>@Model.CreatorDisplayName</strong></div>
     </div>
-    <div class="shaded-strip">موعد آماده‌سازی کارگاه <strong>@PersianDateTime.Format(delivery)</strong></div>
+    <div class="slip-delivery"><span>موعد آماده‌سازی کارگاه</span><strong>@PersianDateTime.Format(delivery)</strong></div>
 
     @if (order.Kind == OrderKind.BirthdayCake)
     {

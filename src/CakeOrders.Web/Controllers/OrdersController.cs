@@ -588,7 +588,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             : order.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(order.ReferrerCode)
                 ? $"سفارش {order.OrderNumber} ثبت شد؛ تا ثبت کد معرف معتبر به کارگاه ارجاع نمی‌شود."
                 : $"سفارش {order.OrderNumber} ثبت شد؛ پس از پرداخت کامل بیعانه به کارگاه ارجاع خواهد شد.";
-        return RedirectToAction(nameof(Print), new { id = order.Id, checkout = true });
+        return RedirectToAction("Checkout", "OrderPayments", new { orderId = order.Id });
     }
 
     [HttpGet]
@@ -1389,7 +1389,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
                 ? $"سفارش شیرینی {order.OrderNumber} ثبت شد؛ تا ثبت کد معرف معتبر به کارگاه ارجاع نمی‌شود."
                 : $"سفارش شیرینی {order.OrderNumber} ثبت شد؛ پس از پرداخت کامل بیعانه به کارگاه‌های مربوطه ارجاع خواهد شد.";
 
-        return RedirectToAction(nameof(Print), new { id = order.Id, checkout = true });
+        return RedirectToAction("Checkout", "OrderPayments", new { orderId = order.Id });
     }
 
     [HttpGet]
@@ -1911,7 +1911,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
 
     [HttpGet]
     public async Task<IActionResult> Print(
-        long id, bool checkout,
+        long id,
         CancellationToken cancellationToken)
     {
         var perms = await permissions.GetCurrentAsync(cancellationToken);
@@ -1933,6 +1933,12 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         var ownsOrder = perms.IsOperator && perms.UserId == order.CreatedByUserId;
         if (!perms.IsWorkshopMember && !perms.CanPrintOrderSlip && !ownsOrder)
             return Forbid();
+
+        if (!order.CanPrintSlips)
+        {
+            TempData["Error"] = "چاپ برگه پس از تکمیل بیعانه یا تأیید سفارش بدون بیعانه فعال می‌شود.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
 
         var creatorDisplayName = "نامشخص";
         if (!string.IsNullOrWhiteSpace(order.CreatedByUserId))
@@ -1983,8 +1989,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
             CreatorDisplayName = creatorDisplayName,
             CustomerAddress = customerAddress,
             WorkshopOnly = perms.IsWorkshopMember,
-            WorkshopId = perms.WorkshopId,
-            ContinueToCheckout = checkout && ownsOrder
+            WorkshopId = perms.WorkshopId
         });
     }
 

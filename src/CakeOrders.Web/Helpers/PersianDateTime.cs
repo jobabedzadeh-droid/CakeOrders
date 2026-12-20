@@ -7,6 +7,14 @@ public static class PersianDateTime
 {
     private static readonly PersianCalendar Calendar = new();
 
+    private static readonly TimeZoneInfo TehranTime = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran");
+
+    public static string FormatTehranDelivery(DateTime utc)
+    {
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), TehranTime);
+        return $"{FormatDayOfWeek(local)} {FormatDate(local)}، ساعت {ToPersianDigits(local.ToString("HH:mm", CultureInfo.InvariantCulture))}";
+    }
+
     public static string Format(DateTime value)
     {
         var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;

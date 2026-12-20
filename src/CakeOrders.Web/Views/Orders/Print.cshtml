@@ -36,10 +36,6 @@
     <div class="print-toolbar">
         <a asp-action="Details" asp-route-id="@order.Id" class="toolbar-btn">بازگشت به جزئیات سفارش</a>
         <button type="button" class="toolbar-btn primary" id="print-order">@(Model.WorkshopOnly ? "چاپ برگهٔ کارگاه" : "چاپ برگهٔ مشتری و کارگاه")</button>
-        @if (Model.ContinueToCheckout)
-        {
-            <a asp-controller="OrderPayments" asp-action="Checkout" asp-route-orderId="@order.Id" class="toolbar-btn primary">ادامه به ثبت پرداخت</a>
-        }
     </div>
 
     @if (!Model.WorkshopOnly)
@@ -74,8 +70,9 @@
             <div>شماره تماس مشتری : <strong dir="ltr">@(order.CustomerPhone ?? "—")</strong></div>
         </div>
 
-        <div class="shaded-strip">
-            زمان تحویل : @deliveryDateText &nbsp;&nbsp; @deliveryDayText &nbsp;&nbsp; ساعت @deliveryTimeText
+        <div class="slip-delivery">
+            <span>تاریخ و ساعت تحویل به مشتری</span>
+            <strong>@deliveryDayText @deliveryDateText · ساعت @deliveryTimeText</strong>
         </div>
 
         <h2 class="slip-section-title">@(isBirthdayCake ? "مشخصات کیک" : "اقلام سفارش")</h2>
@@ -197,7 +194,7 @@
         <h2 class="slip-section-title">خلاصهٔ پرداخت</h2>
         <div class="deposit-wrap">
             <div class="deposit-box">
-                بیعانه : @PersianDateTime.ToPersianDigits(order.DepositAmount.ToString("N0")) ریال
+                بیعانهٔ پرداخت‌شده : @PersianDateTime.ToPersianDigits(order.DepositAmount.ToString("N0")) ریال
             </div>
             <div class="financial-mini">
                 @if (order.Discount > 0)
@@ -206,7 +203,7 @@
                 }
                 <span>جمع کل سفارش: <strong>@PersianDateTime.ToPersianDigits(order.FinalAmount.ToString("N0")) ریال</strong></span>
                 <span>دریافتی کل: <strong>@PersianDateTime.ToPersianDigits(order.PaidAmount.ToString("N0")) ریال</strong></span>
-                <span>مانده: <strong>@PersianDateTime.ToPersianDigits(order.RemainingAmount.ToString("N0")) ریال</strong></span>
+                <span>ماندهٔ قابل پرداخت: <strong>@PersianDateTime.ToPersianDigits(order.RemainingAmount.ToString("N0")) ریال</strong></span>
             </div>
         </div>
 
@@ -243,9 +240,6 @@
             window.print();
         }
         button.addEventListener('click', printSlips);
-        if (@(Model.ContinueToCheckout ? "true" : "false")) {
-            window.addEventListener('load', printSlips, { once: true });
-        }
     </script>
 </body>
 </html>

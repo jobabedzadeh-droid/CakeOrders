@@ -100,7 +100,7 @@
                 </div>
             }
 
-            <div class="field">
+            <div class="field order-delivery-field">
                 <label for="DeliveryAtPersian">تاریخ و ساعت تحویل (شمسی)</label>
                 <input id="DeliveryAtPersian" data-earliest="@((ViewBag.EarliestDelivery as DateTime?)?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))" type="text" value="@CakeOrders.Web.Helpers.PersianDateTime.Format(Model.DeliveryAt)" autocomplete="off" placeholder="انتخاب تاریخ و ساعت شمسی" required />
                 <input asp-for="DeliveryAt" type="hidden" value="@Model.DeliveryAt.ToString("yyyy-MM-ddTHH:mm:ss")" />

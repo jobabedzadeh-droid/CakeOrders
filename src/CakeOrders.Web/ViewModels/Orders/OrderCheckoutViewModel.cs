@@ -5,6 +5,8 @@ namespace CakeOrders.Web.ViewModels.Orders;
 public sealed record OrderCheckoutViewModel(
     long OrderId,
     string OrderNumber,
+    DateTime DeliveryAt,
+    decimal DepositAmount,
     decimal PaidAmount,
     decimal RemainingAmount,
     PaymentPurpose Purpose,

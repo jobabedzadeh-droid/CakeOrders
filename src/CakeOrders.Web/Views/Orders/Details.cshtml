@@ -44,6 +44,18 @@
     <a class="btn btn-light" asp-action="Index">بازگشت به سفارش‌ها</a>
 </div>
 
+<section class="order-delivery-summary" aria-label="تحویل و پرداخت سفارش">
+    <div class="order-delivery-date">
+        <icon name="calendar" />
+        <div><span>تاریخ و ساعت تحویل</span><strong>@PersianDateTime.FormatTehranDelivery(Model.DeliveryAt)</strong></div>
+    </div>
+    @if (!isWorkshopMember)
+    {
+        <div><span>بیعانهٔ پرداخت‌شده</span><strong>@Model.DepositAmount.ToString("N0") ریال</strong></div>
+        <div><span>ماندهٔ سفارش</span><strong>@Model.RemainingAmount.ToString("N0") ریال</strong></div>
+    }
+</section>
+
 <div class="order-detail-actions" aria-label="عملیات سفارش">
     @if (canCompleteRouting)
     {
@@ -67,11 +79,16 @@
     {
         <a asp-action="@(isBirthdayCake ? "Edit" : "EditSweets")" asp-route-id="@Model.Id" class="btn btn-secondary">ویرایش سفارش</a>
     }
-    @if (canPrintSlip || isWorkshopMember)
+    @if (Model.CanPrintSlips && (canPrintSlip || isWorkshopMember))
     {
         <a asp-action="Print" asp-route-id="@Model.Id" target="_blank" rel="noopener" class="btn btn-secondary">
             <icon name="printer" size="sm" />چاپ برگه
         </a>
+    }
+    @if (canPrintSlip && !Model.CanPrintSlips && Model.RequestedDepositAmount > Model.DepositAmount &&
+        Model.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected))
+    {
+        <span class="text-muted">چاپ پس از تکمیل بیعانه فعال می‌شود.</span>
     }
     @if (!isWorkshopMember)
     {
@@ -280,7 +297,6 @@
             <div><small>قیمت هر کیلو</small><b>@Model.PricePerKg.ToString("N0")</b></div>
         }
         <div><small>زمان ثبت</small><b>@PersianDateTime.FormatUtc(Model.CreatedAtUtc)</b></div>
-        <div><small>زمان تحویل</small><b>@PersianDateTime.FormatUtc(Model.DeliveryAt)</b></div>
         @if (Model.Discount > 0)
         {
             <div><small>تخفیف همکار (۵٪)</small><b>@Model.Discount.ToString("N0") ریال</b></div>

@@ -102,8 +102,11 @@ else
                         <td colspan="6">
                             <details>
                                 <summary>مشاهده برگه تولید و جزئیات سفارش</summary>
-                                <a asp-controller="Orders" asp-action="Print" asp-route-id="@task.OrderId"
-                                   class="btn btn-light btn-sm mt-3" target="_blank" rel="noopener">چاپ برگهٔ کارگاه</a>
+                                @if (task.Order.CanPrintSlips)
+                                {
+                                    <a asp-controller="Orders" asp-action="Print" asp-route-id="@task.OrderId"
+                                       class="btn btn-light btn-sm mt-3" target="_blank" rel="noopener">چاپ برگهٔ کارگاه</a>
+                                }
                                 <div class="detail-grid mt-3">
                                     <div><small>نوع سفارش</small><b>@(task.Order.Kind == OrderKind.BirthdayCake ? "کیک تولد" : "شیرینی")</b></div>
                                     @if (task.Order.Kind == OrderKind.BirthdayCake)

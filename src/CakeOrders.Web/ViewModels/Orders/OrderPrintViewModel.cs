@@ -7,7 +7,6 @@ public sealed class OrderPrintViewModel
 {
     public bool WorkshopOnly { get; init; }
     public long? WorkshopId { get; init; }
-    public bool ContinueToCheckout { get; init; }
 
     public Order Order { get; set; } = null!;
     public PrintSettingsEntity Settings { get; set; } = new();

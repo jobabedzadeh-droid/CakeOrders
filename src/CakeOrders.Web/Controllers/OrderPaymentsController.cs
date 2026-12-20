@@ -42,7 +42,7 @@ public sealed class OrderPaymentsController(
             .FirstOrDefaultAsync(cancellationToken);
         var depositRemaining = Math.Max(0, order.RequestedDepositAmount - order.DepositAmount);
         return View(new OrderCheckoutViewModel(
-            order.Id, order.OrderNumber, order.PaidAmount, order.RemainingAmount,
+            order.Id, order.OrderNumber, order.DeliveryAt, order.DepositAmount, order.PaidAmount, order.RemainingAmount,
             depositRemaining > 0 ? PaymentPurpose.Deposit : PaymentPurpose.Settlement,
             depositRemaining > 0 ? Math.Min(depositRemaining, order.RemainingAmount) : order.RemainingAmount,
             method, split, openPaymentId));

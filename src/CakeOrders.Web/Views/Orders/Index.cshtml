@@ -211,7 +211,7 @@
                                     : "حضوری")
                             </td>
 
-                            <td data-label="زمان تحویل">@PersianDateTime.FormatUtc(order.DeliveryAt)</td>
+                            <td data-label="زمان تحویل"><strong class="order-delivery-list">@PersianDateTime.FormatTehranDelivery(order.DeliveryAt)</strong></td>
 
                             <td data-label="مبلغ نهایی (ریال)">@order.FinalAmount.ToString("N0")</td>
 
