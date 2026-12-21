@@ -132,7 +132,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     private Task<bool> IsRahkaranCashierOrderAllowedAsync(CancellationToken ct) =>
         rahkaranOptions.Value.Enabled && rahkaranOptions.Value.UseRetailSalesOrderApi &&
         rahkaranOptions.Value.SalesRequestDispatchEnabled &&
-        (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager))
+        (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager) || User.IsInRole(AppRoles.User))
             ? db.PrintSettings.AsNoTracking().Where(x => x.Id == 1)
                 .Select(x => x.AllowRahkaranCashierOrders).SingleOrDefaultAsync(ct)
             : Task.FromResult(false);
