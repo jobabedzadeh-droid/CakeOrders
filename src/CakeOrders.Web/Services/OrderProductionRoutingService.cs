@@ -27,7 +27,7 @@ public sealed class OrderProductionRoutingService(CakeOrdersDbContext db, IOptio
 
         var routeCashierOrder = order.PayAtRahkaranCashier &&
             await db.PrintSettings.AsNoTracking().Where(x => x.Id == 1)
-                .Select(x => x.AllowRahkaranCashierOrders && x.RouteRahkaranCashierOrdersToWorkshop)
+                .Select(x => x.RouteRahkaranCashierOrdersToWorkshop)
                 .SingleOrDefaultAsync(cancellationToken);
         if (order.PayAtRahkaranCashier && !routeCashierOrder)
             return false;

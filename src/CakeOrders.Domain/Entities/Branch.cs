@@ -8,6 +8,8 @@ public sealed class Branch
 
     public string? Address { get; set; }
 
+    public bool? PayAtRahkaranCashier { get; set; }
+
     public bool IsActive { get; set; } = true;
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

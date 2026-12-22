@@ -34,7 +34,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
       int pageSize = 20,
       CancellationToken cancellationToken = default)
     {
-        ViewBag.AllowRahkaranCashierOrder = IsCashierOnlyOrderManager && await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+        ViewBag.AllowRahkaranCashierOrder = IsCashierOnlyOrderManager && (await GetRahkaranCashierBranchIdsAsync(cancellationToken)).Count > 0;
         pageSize = pageSize is 10 or 20 or 50 or 100 ? pageSize : 20;
 
         page = Math.Max(1, page);
@@ -129,20 +129,29 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     private bool IsCashierOnlyOrderManager =>
         User.IsInRole(AppRoles.OrderManager) && !User.IsInRole(AppRoles.Admin);
 
-    private Task<bool> IsRahkaranCashierOrderAllowedAsync(CancellationToken ct) =>
+    private bool IsRahkaranCashierDispatchEnabled =>
         rahkaranOptions.Value.Enabled && rahkaranOptions.Value.UseRetailSalesOrderApi &&
-        rahkaranOptions.Value.SalesRequestDispatchEnabled &&
-        (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.OrderManager) || User.IsInRole(AppRoles.User))
-            ? db.PrintSettings.AsNoTracking().Where(x => x.Id == 1)
-                .Select(x => x.AllowRahkaranCashierOrders).SingleOrDefaultAsync(ct)
-            : Task.FromResult(false);
+        rahkaranOptions.Value.SalesRequestDispatchEnabled;
+
+    private async Task<List<long>> GetRahkaranCashierBranchIdsAsync(CancellationToken ct)
+    {
+        if (!IsRahkaranCashierDispatchEnabled)
+            return [];
+
+        var defaultMode = await db.PrintSettings.AsNoTracking().Where(x => x.Id == 1)
+            .Select(x => x.AllowRahkaranCashierOrders).SingleOrDefaultAsync(ct);
+
+        return await db.Branches.AsNoTracking()
+            .Where(x => x.IsActive && (x.PayAtRahkaranCashier ?? defaultMode))
+            .Select(x => x.Id).ToListAsync(ct);
+    }
 
     [HttpGet]
     public async Task<IActionResult> Create(CancellationToken cancellationToken)
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
-        if (IsCashierOnlyOrderManager && !await IsRahkaranCashierOrderAllowedAsync(cancellationToken))
+        if (IsCashierOnlyOrderManager && (await GetRahkaranCashierBranchIdsAsync(cancellationToken)).Count == 0)
             return Forbid();
 
 
@@ -155,7 +164,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
-        if (IsCashierOnlyOrderManager && !await IsRahkaranCashierOrderAllowedAsync(cancellationToken))
+        if (IsCashierOnlyOrderManager && (await GetRahkaranCashierBranchIdsAsync(cancellationToken)).Count == 0)
             return Forbid();
 
 
@@ -173,12 +182,13 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         OrderCreateViewModel model,
         CancellationToken cancellationToken)
     {
-        ViewBag.PayAtRahkaranCashier = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+        ViewBag.RahkaranCashierBranchIds = await GetRahkaranCashierBranchIdsAsync(cancellationToken);
         ViewBag.EarliestDelivery = await EarliestDeliveryDateAsync(cancellationToken);
         model.DraftImageBaseUrl = GetDraftImageBaseUrl();
+        var cashierBranches = (List<long>)ViewBag.RahkaranCashierBranchIds;
         model.ProductionBranches = await db.Branches
             .AsNoTracking()
-            .Where(x => x.IsActive)
+            .Where(x => x.IsActive && (!IsCashierOnlyOrderManager || cashierBranches.Contains(x.Id)))
             .OrderBy(x => x.Name)
             .Select(x => new Microsoft.AspNetCore.Mvc.Rendering.SelectListItem
             {
@@ -242,7 +252,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
-        if (IsCashierOnlyOrderManager && !await IsRahkaranCashierOrderAllowedAsync(cancellationToken))
+        if (IsCashierOnlyOrderManager && (await GetRahkaranCashierBranchIdsAsync(cancellationToken)).Count == 0)
             return Forbid();
 
 
@@ -293,7 +303,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
 
-        var payAtRahkaranCashier = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+        var payAtRahkaranCashier = (await GetRahkaranCashierBranchIdsAsync(cancellationToken)).Contains(model.ProductionBranchId);
+        if (!IsRahkaranCashierDispatchEnabled && await db.Branches.AsNoTracking().AnyAsync(
+                x => x.Id == model.ProductionBranchId && x.IsActive && x.PayAtRahkaranCashier == true, cancellationToken))
+            ModelState.AddModelError(nameof(model.ProductionBranchId), "ارسال به صندوق راهکاران برای این شعبه فعال نیست.");
         if (IsCashierOnlyOrderManager && !payAtRahkaranCashier)
             return Forbid();
 
@@ -1177,7 +1190,7 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
     {
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
-        if (IsCashierOnlyOrderManager && !await IsRahkaranCashierOrderAllowedAsync(cancellationToken))
+        if (IsCashierOnlyOrderManager && (await GetRahkaranCashierBranchIdsAsync(cancellationToken)).Count == 0)
             return Forbid();
 
 
@@ -1224,7 +1237,10 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (await IsWorkshopMemberAsync(cancellationToken))
             return Forbid();
 
-        var payAtRahkaranCashier = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+        var payAtRahkaranCashier = (await GetRahkaranCashierBranchIdsAsync(cancellationToken)).Contains(model.ProductionBranchId);
+        if (!IsRahkaranCashierDispatchEnabled && await db.Branches.AsNoTracking().AnyAsync(
+                x => x.Id == model.ProductionBranchId && x.IsActive && x.PayAtRahkaranCashier == true, cancellationToken))
+            ModelState.AddModelError(nameof(model.ProductionBranchId), "ارسال به صندوق راهکاران برای این شعبه فعال نیست.");
         if (IsCashierOnlyOrderManager && !payAtRahkaranCashier)
             return Forbid();
 
@@ -1643,12 +1659,14 @@ public sealed class OrdersController(CakeOrdersDbContext db, IWebHostEnvironment
         if (model.Id == 0)
         {
             ViewBag.EarliestDelivery = await EarliestDeliveryDateAsync(cancellationToken);
-            ViewBag.PayAtRahkaranCashier = await IsRahkaranCashierOrderAllowedAsync(cancellationToken);
+            ViewBag.RahkaranCashierBranchIds = await GetRahkaranCashierBranchIdsAsync(cancellationToken);
         }
 
+        var cashierBranches = ViewBag.RahkaranCashierBranchIds as List<long> ?? [];
+        var cashierOnly = model.Id == 0 && IsCashierOnlyOrderManager;
         var branches = await db.Branches
             .AsNoTracking()
-            .Where(x => x.IsActive)
+            .Where(x => x.IsActive && (!cashierOnly || cashierBranches.Contains(x.Id)))
             .OrderBy(x => x.Name)
             .Select(x => new { x.Id, x.Name })
             .ToListAsync(cancellationToken);

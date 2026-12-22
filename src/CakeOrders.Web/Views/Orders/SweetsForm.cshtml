@@ -343,7 +343,9 @@
     const addEmptyRowBtn = document.getElementById('addEmptySweetsRow');
     const tbody = document.getElementById('sweetsItemsBody');
     const depositInput = document.getElementById('RequestedDepositAmount');
-    const useRahkaranCashier = @(ViewBag.PayAtRahkaranCashier is true ? "true" : "false");
+    const rahkaranCashierBranches = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
+        (ViewBag.RahkaranCashierBranchIds as List<long> ?? []).Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+    const useRahkaranCashier = () => rahkaranCashierBranches.includes(document.getElementById('ProductionBranchId')?.value);
     const calculatedTotalDisplay = document.getElementById('calculatedTotalDisplay');
     const employeeDiscountHint = document.getElementById('employeeDiscountHint');
     let employeeCustomer = @(Model.HasEmployeeDiscount ? "true" : "false");
@@ -561,7 +563,7 @@
         summaryGrandTotal.textContent = pricesIncomplete ? 'در انتظار قیمت کالاها' : `${fmtInt(grandTotal)} ریال`;
         calculatedTotalDisplay.textContent = pricesIncomplete ? "—" : fmtInt(grandTotal);
 
-        const autoDeposit = useRahkaranCashier ? 0 : Math.round(grandTotal * 0.5);
+        const autoDeposit = useRahkaranCashier() ? 0 : Math.round(grandTotal * 0.5);
         const effectiveDeposit = isEdit
             ? Math.max(existingDepositAmount, Math.min(grandTotal, autoDeposit))
             : autoDeposit;
@@ -898,6 +900,7 @@
                 const workSelect = tr.querySelector('.sweets-workshop-select');
                 populateWorkshopSelect(workSelect, prodId, '');
             });
+            updateTotals();
         });
     }
 

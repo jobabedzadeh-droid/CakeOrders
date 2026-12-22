@@ -212,7 +212,7 @@ public sealed class OrderPaymentsController(
             return RedirectToAction("Details", "Orders", new { id = orderId });
         }
 
-        var registers = await GetAvailableRegisters(cancellationToken);
+        var registers = await GetAvailableRegisters(order.ProductionBranchId, cancellationToken);
 
         if (registers.Count == 0)
         {
@@ -273,6 +273,7 @@ public sealed class OrderPaymentsController(
             .FirstOrDefaultAsync(x => x.Id == model.CashRegisterId, cancellationToken);
 
         if (register is null ||
+            (order.ProductionBranchId.HasValue && register.BranchId != order.ProductionBranchId.Value) ||
             !register.IsActive ||
             !register.Branch.IsActive ||
             register.PosTerminal is null ||
@@ -325,7 +326,7 @@ public sealed class OrderPaymentsController(
         if (!ModelState.IsValid)
         {
             await transaction.RollbackAsync(cancellationToken);
-            var registers = await GetAvailableRegisters(cancellationToken);
+            var registers = await GetAvailableRegisters(order.ProductionBranchId, cancellationToken);
             model.CashRegisters = registers;
             model.OrderNumber = order.OrderNumber;
             model.RemainingAmount = order.RemainingAmount;
@@ -408,7 +409,8 @@ public sealed class OrderPaymentsController(
             .Include(x => x.PosTerminal)
             .FirstOrDefaultAsync(x => x.Id == previous.CashRegisterId, cancellationToken);
 
-        if (register is null || !register.IsActive || !register.Branch.IsActive ||
+        if (register is null ||
+            (order.ProductionBranchId.HasValue && register.BranchId != order.ProductionBranchId.Value) || !register.IsActive || !register.Branch.IsActive ||
             register.PosTerminal is null || !register.PosTerminal.IsActive ||
             string.IsNullOrWhiteSpace(register.BridgeInstallationId) ||
             string.IsNullOrWhiteSpace(register.BridgeSecretHash))
@@ -583,13 +585,14 @@ public sealed class OrderPaymentsController(
     }
 
     private async Task<List<SelectListItem>> GetAvailableRegisters(
-        CancellationToken cancellationToken)
+        long? branchId, CancellationToken cancellationToken)
     {
         return await db.CashRegisters
             .AsNoTracking()
             .Include(x => x.Branch)
             .Include(x => x.PosTerminal)
             .Where(x =>
+                (!branchId.HasValue || x.BranchId == branchId.Value) &&
                 x.IsActive &&
                 x.Branch.IsActive &&
                 x.PosTerminal != null &&

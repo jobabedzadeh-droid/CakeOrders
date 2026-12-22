@@ -1,9 +1,11 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace CakeOrders.Web.ViewModels.BranchManagement;
 
 public sealed class BranchViewModel
 {
+    public bool? PayAtRahkaranCashier { get; set; }
+
     public long Id { get; set; }
 
     [Required(ErrorMessage = "نام شعبه الزامی است.")]
