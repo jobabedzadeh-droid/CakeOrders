@@ -1,44 +1,45 @@
-@model CakeOrders.Web.ViewModels.OrderListViewModel
+@model CakeOrders.Web.ViewModels.Orders.OrderListViewModel
 @using CakeOrders.Domain.Entities
 @using CakeOrders.Web.Helpers
+@inject CakeOrders.Web.Services.IUserPermissionService PermissionService
 
 @{
     ViewData["Title"] = "همه سفارش‌ها";
+    var permissions = await PermissionService.GetCurrentAsync();
+    var hasAdvancedFilters = Model.Kind.HasValue || Model.Channel.HasValue || Model.DeliveryFrom.HasValue ||
+        Model.DeliveryTo.HasValue || Model.PageSize != 20;
+    var hasFilters = hasAdvancedFilters || !string.IsNullOrWhiteSpace(Model.Search) || Model.Status.HasValue;
 }
 
-<div class="page-heading">
+<div class="page-heading orders-heading">
     <div>
-        <h1>مدیریت سفارش‌ها</h1>
-        <p>جست‌وجو، فیلتر و مشاهده سفارش‌های ثبت‌شده</p>
+        <h1>@(permissions.IsOrderManager && !permissions.IsAdmin ? "پنل بررسی سفارش‌ها" : "مدیریت سفارش‌ها")</h1>
     </div>
 
-    <a class="btn btn-primary" asp-action="Create">
-        + ثبت سفارش جدید
-    </a>
+    @if (permissions.IsOperator || ViewBag.AllowRahkaranCashierOrder is true)
+    {
+        <a class="btn btn-primary" asp-action="Create"><icon name="plus" size="sm" />ثبت سفارش</a>
+    }
 </div>
-
-@if (TempData["Success"] is string message)
-{
-    <div class="alert-success">@message</div>
-}
 
 <section class="form-panel order-filter-panel">
 
     <form method="get" asp-action="Index">
 
-        <div class="form-grid">
+        <div class="orders-search-row">
 
             <div class="form-field">
-                <label>جست‌وجو</label>
+                <label for="orders-search">جست‌وجوی سفارش</label>
                 <input type="text"
+                       id="orders-search"
                        name="search"
                        value="@Model.Search"
                        placeholder="شماره سفارش، نام مشتری یا موبایل" />
             </div>
 
             <div class="form-field">
-                <label>وضعیت سفارش</label>
-                <select name="status">
+                <label for="orders-status">وضعیت سفارش</label>
+                <select id="orders-status" name="status">
                     <option value="">همه وضعیت‌ها</option>
 
                     @foreach (var item in Enum.GetValues<OrderStatus>())
@@ -51,73 +52,97 @@
                 </select>
             </div>
 
-            <div class="form-field">
-                <label>کانال ثبت</label>
-                <select name="channel">
-                    <option value="">همه کانال‌ها</option>
-
-                    @foreach (var item in Enum.GetValues<OrderChannel>())
-                    {
-                        <option value="@((int)item)"
-                                selected="@(Model.Channel == item)">
-                            @(item == OrderChannel.InPerson ? "حضوری" : "آنلاین")
-                        </option>
-                    }
-                </select>
-            </div>
-
-            <div class="form-field">
-                <label for="deliveryFromDisplay">تحویل از تاریخ</label>
-
-                <input type="text"
-                       id="deliveryFromDisplay"
-                       class="jalali-date"
-                       value="@(Model.DeliveryFrom.HasValue
-                               ? PersianDateTime.FormatDate(Model.DeliveryFrom.Value)
-                           : "")"
-                       placeholder="انتخاب تاریخ شمسی"
-                       autocomplete="off" />
-
-                <input type="hidden"
-                       id="deliveryFrom"
-                       name="deliveryFrom"
-                       value="@Model.DeliveryFrom?.ToString("yyyy-MM-dd")" />
-            </div>
-
-            <div class="form-field">
-                <label for="deliveryToDisplay">تحویل تا تاریخ</label>
-
-                <input type="text"
-                       id="deliveryToDisplay"
-                       class="jalali-date"
-                       value="@(Model.DeliveryTo.HasValue
-                               ? PersianDateTime.FormatDate(Model.DeliveryTo.Value)
-                           : "")"
-                       placeholder="انتخاب تاریخ شمسی"
-                       autocomplete="off" />
-
-                <input type="hidden"
-                       id="deliveryTo"
-                       name="deliveryTo"
-                       value="@Model.DeliveryTo?.ToString("yyyy-MM-dd")" />
-            </div>
-
+            <button type="submit" class="btn btn-primary"><icon name="search" size="sm" />جست‌وجو</button>
         </div>
 
-        <div class="form-actions">
-            <button type="submit" class="btn btn-primary">
-                جست‌وجو و فیلتر
-            </button>
+        <details class="orders-filter-options">
+            <summary><icon name="filter" size="sm" />فیلترهای بیشتر<icon name="chevron-down" size="xs" /></summary>
+            <div class="form-grid">
+                <div class="form-field">
+                    <label for="orders-kind">نوع سفارش</label>
+                    <select id="orders-kind" name="kind">
+                        <option value="">همه سفارش‌ها</option>
+                        @foreach (var item in Enum.GetValues<OrderKind>())
+                        {
+                            <option value="@((int)item)" selected="@(Model.Kind == item)">
+                                @(item == OrderKind.BirthdayCake ? "کیک تولد" : "شیرینی")
+                            </option>
+                        }
+                    </select>
+                </div>
 
-            <a asp-action="Index" class="btn btn-secondary">
-                پاک‌کردن فیلترها
-            </a>
-        </div>
+                <div class="form-field">
+                    <label for="orders-channel">کانال ثبت</label>
+                    <select id="orders-channel" name="channel">
+                        <option value="">همه کانال‌ها</option>
 
+                        @foreach (var item in Enum.GetValues<OrderChannel>())
+                        {
+                            <option value="@((int)item)"
+                                    selected="@(Model.Channel == item)">
+                                @(item == OrderChannel.InPerson ? "حضوری" : "آنلاین")
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="form-field">
+                    <label for="deliveryFromDisplay">تحویل از تاریخ</label>
+
+                    <input type="text"
+                           id="deliveryFromDisplay"
+                           class="jalali-date"
+                           value="@(Model.DeliveryFrom.HasValue
+                                   ? PersianDateTime.FormatDate(Model.DeliveryFrom.Value)
+                               : "")"
+                           placeholder="انتخاب تاریخ شمسی"
+                           autocomplete="off" />
+
+                    <input type="hidden"
+                           id="deliveryFrom"
+                           name="deliveryFrom"
+                           value="@Model.DeliveryFrom?.ToString("yyyy-MM-dd")" />
+                </div>
+
+                <div class="form-field">
+                    <label for="deliveryToDisplay">تحویل تا تاریخ</label>
+
+                    <input type="text"
+                           id="deliveryToDisplay"
+                           class="jalali-date"
+                           value="@(Model.DeliveryTo.HasValue
+                                   ? PersianDateTime.FormatDate(Model.DeliveryTo.Value)
+                               : "")"
+                           placeholder="انتخاب تاریخ شمسی"
+                           autocomplete="off" />
+
+                    <input type="hidden"
+                           id="deliveryTo"
+                           name="deliveryTo"
+                           value="@Model.DeliveryTo?.ToString("yyyy-MM-dd")" />
+                </div>
+
+                <div class="form-field">
+                    <label for="pageSizeSelect">تعداد در هر صفحه</label>
+                    <select id="pageSizeSelect" name="pageSize">
+                        @foreach (var size in new[] { 10, 20, 50, 100 })
+                        {
+                            <option value="@size" selected="@(Model.PageSize == size)">@size سفارش</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-light btn-sm">اعمال فیلترها</button>
+        </details>
+
+        @if (hasFilters)
+        {
+            <a asp-action="Index" class="orders-filter-clear">پاک‌کردن فیلترها</a>
+        }
     </form>
 </section>
 
-<section class="table-panel">
+<section class="table-panel order-list-panel">
 
     <div class="page-heading">
         <div>
@@ -141,14 +166,14 @@
                     <tr>
                         <th>شماره سفارش</th>
                         <th>مشتری</th>
-                        <th>نوع کیک</th>
+                        <th>نوع سفارش / محصول</th>
                         <th>کانال</th>
                         <th>زمان تحویل</th>
-                        <th>مبلغ نهایی</th>
+                        <th>مبلغ نهایی (ریال)</th>
                         <th>وضعیت / مبلغ بیعانه</th>
-                        <th>مانده</th>
+                        <th>مانده (ریال)</th>
                         <th>وضعیت</th>
-                        <th></th>
+                        <th scope="col">عملیات</th>
                     </tr>
                 </thead>
 
@@ -156,26 +181,36 @@
                     @foreach (var order in Model.Orders)
                     {
                         <tr>
-                            <td><b>@order.OrderNumber</b></td>
+                            <td data-label="شماره سفارش"><a class="order-number-link" asp-action="Details" asp-route-id="@order.Id"><bdi dir="ltr">@order.OrderNumber</bdi></a></td>
 
-                            <td>
+                            <td data-label="مشتری">
                                 @(order.CustomerName ?? "—")
-                                <small>@order.CustomerPhone</small>
+                                <small><bdi dir="ltr">@order.CustomerPhone</bdi></small>
                             </td>
 
-                            <td>@CakeTypeText(order.CakeType)</td>
+                            <td data-label="نوع سفارش">
+                                @if (order.Kind == OrderKind.BirthdayCake)
+                                {
+                                    <span>کیک تولد</span>
+                                    <small>@CakeTypeText(order.CakeType)</small>
+                                }
+                                else
+                                {
+                                    <span>شیرینی</span>
+                                }
+                            </td>
 
-                            <td>
+                            <td data-label="کانال">
                                 @(order.Channel == OrderChannel.Online
                                     ? "آنلاین"
                                     : "حضوری")
                             </td>
 
-                            <td>@PersianDateTime.Format(order.DeliveryAt)</td>
+                            <td data-label="زمان تحویل"><strong class="order-delivery-list">@PersianDateTime.FormatTehranDelivery(order.DeliveryAt)</strong></td>
 
-                            <td>@order.FinalAmount.ToString("N0")</td>
+                            <td data-label="مبلغ نهایی (ریال)">@order.FinalAmount.ToString("N0")</td>
 
-                            <td>
+                            <td data-label="وضعیت بیعانه">
                                 @if (order.RequestedDepositAmount <= 0)
                                 {
                                     <span>بدون بیعانه</span>
@@ -197,19 +232,25 @@
                                 }
                             </td>
 
-                            <td>@order.RemainingAmount.ToString("N0")</td>
+                            <td data-label="مانده (ریال)">@order.RemainingAmount.ToString("N0")</td>
 
-                            <td>
-                                <span class="status">
-                                    @(order.RequestedDepositAmount > order.DepositAmount && order.Status == OrderStatus.PendingReview ? "در انتظار پرداخت بیعانه" : StatusText(order.Status))
+                            <td data-label="وضعیت">
+                                <span class="status order-status order-status--@order.Status.ToString().ToLowerInvariant()">
+                                    @(order.Status == OrderStatus.PendingReview && order.RequestedDepositAmount == 0 && string.IsNullOrWhiteSpace(order.ReferrerCode)
+                                    ? "در انتظار ثبت کد معرف"
+                                    : order.Status == OrderStatus.PendingReview && order.RequestedDepositAmount == 0
+                                        ? "در انتظار ارجاع به کارگاه"
+                                        : order.RequestedDepositAmount > order.DepositAmount && order.Status == OrderStatus.PendingReview
+                                            ? "در انتظار پرداخت بیعانه"
+                                            : StatusText(order.Status))
                                 </span>
                             </td>
 
-                            <td>
-                                <a asp-action="Details"
-                                   asp-route-id="@order.Id">
-                                    جزئیات
-                                </a>
+                            <td class="order-row-actions-cell">
+                                <div class="order-row-actions">
+                                    <a asp-action="Details" asp-route-id="@order.Id">جزئیات</a>
+                                    <a asp-action="Print" asp-route-id="@order.Id" target="_blank" rel="noopener"><icon name="printer" size="xs" /> چاپ</a>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -227,16 +268,27 @@
                        asp-route-search="@Model.Search"
                        asp-route-status="@Model.Status"
                        asp-route-channel="@Model.Channel"
+                       asp-route-kind="@Model.Kind"
                        asp-route-deliveryFrom="@Model.DeliveryFrom?.ToString("yyyy-MM-dd")"
                        asp-route-deliveryTo="@Model.DeliveryTo?.ToString("yyyy-MM-dd")"
+                       asp-route-pageSize="@Model.PageSize"
                        asp-route-page="@(Model.Page - 1)">
                         قبلی
                     </a>
                 }
 
-                <span>
-                    صفحه @Model.Page از @Model.TotalPages
-                </span>
+                @for (var p = Math.Max(1, Model.Page - 2); p <= Math.Min(Model.TotalPages, Model.Page + 2); p++)
+                {
+                    <a asp-action="Index"
+                       asp-route-search="@Model.Search"
+                       asp-route-status="@Model.Status"
+                       asp-route-channel="@Model.Channel"
+                       asp-route-kind="@Model.Kind"
+                       asp-route-deliveryFrom="@Model.DeliveryFrom?.ToString("yyyy-MM-dd")"
+                       asp-route-deliveryTo="@Model.DeliveryTo?.ToString("yyyy-MM-dd")"
+                       asp-route-pageSize="@Model.PageSize"
+                       asp-route-page="@p" aria-current="@(p == Model.Page ? "page" : null)">@p</a>
+                }
 
                 @if (Model.Page < Model.TotalPages)
                 {
@@ -244,8 +296,10 @@
                        asp-route-search="@Model.Search"
                        asp-route-status="@Model.Status"
                        asp-route-channel="@Model.Channel"
+                       asp-route-kind="@Model.Kind"
                        asp-route-deliveryFrom="@Model.DeliveryFrom?.ToString("yyyy-MM-dd")"
                        asp-route-deliveryTo="@Model.DeliveryTo?.ToString("yyyy-MM-dd")"
+                       asp-route-pageSize="@Model.PageSize"
                        asp-route-page="@(Model.Page + 1)">
                         بعدی
                     </a>
@@ -262,6 +316,7 @@
     {
         OrderStatus.PendingReview => "در انتظار بررسی",
         OrderStatus.Confirmed => "تأیید شده",
+        OrderStatus.SentToWorkshop => "ارسال‌شده به کارگاه",
         OrderStatus.Rejected => "رد شده",
         OrderStatus.InProduction => "در حال تولید",
         OrderStatus.ReadyForDelivery => "آماده تحویل",

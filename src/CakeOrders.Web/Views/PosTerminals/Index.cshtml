@@ -6,7 +6,6 @@
     <div><h1>مدیریت دستگاه‌های کارت‌خوان</h1><p>تنظیمات اتصال پایانه‌های سداد؛ فقط در اختیار مدیر سیستم</p></div>
     <a class="btn btn-primary" asp-action="Create">＋ افزودن دستگاه</a>
 </div>
-@if (TempData["Success"] is string message) { <div class="alert-success">@message</div> }
 <section class="table-panel">
 @if (Model.Count == 0)
 {
@@ -14,7 +13,7 @@
 }
 else
 {
-    <div class="table-scroll"><table>
+    <div class="table-scroll"><table data-list-filter>
         <thead><tr><th>نام دستگاه</th><th>IP</th><th>پورت</th><th>نوع اتصال</th><th>شناسه پایانه</th><th>وضعیت</th><th>عملیات</th></tr></thead>
         <tbody>
         @foreach (var item in Model)

@@ -1,0 +1,122 @@
+@model CakeOrders.Web.ViewModels.PrintSettings.PrintSettingsViewModel
+@{
+    ViewData["Title"] = "تنظیمات چاپ برگه سفارش";
+}
+
+<div class="page-heading">
+    <div>
+        <span class="eyebrow">ORDER SLIP PRINT SETTINGS</span>
+        <h1>تنظیمات چاپ برگه سفارش</h1>
+        <p>لوگو، عنوان فروشگاه، متن شرایط انتهایی و اطلاعات تماس چاپ‌شده در برگ سفارش</p>
+    </div>
+</div>
+
+<section class="form-panel">
+    <form asp-action="Index" method="post" enctype="multipart/form-data">
+        @Html.AntiForgeryToken()
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+
+        <div class="form-grid">
+            <div class="form-field">
+                <label asp-for="StoreTitle">عنوان فروشگاه در هدر برگه</label>
+                <input asp-for="StoreTitle" placeholder="مثال: کیک و شیرینی پدیده" />
+                <span asp-validation-for="StoreTitle"></span>
+                <small>نام شعبه هر سفارش به‌صورت خودکار کنار عنوان نمایش داده می‌شود.</small>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="Phone">شماره تماس (تلفن)</label>
+                <input asp-for="Phone" dir="ltr" placeholder="04432385077" />
+                <span asp-validation-for="Phone"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="WhatsAppNumber">شماره واتساپ</label>
+                <input asp-for="WhatsAppNumber" dir="ltr" placeholder="09149360595" />
+                <span asp-validation-for="WhatsAppNumber"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="Address">آدرس فروشگاه</label>
+                <input asp-for="Address" placeholder="خیابان مافی نبش کوی ۳۳" />
+                <span asp-validation-for="Address"></span>
+            </div>
+
+            <div class="form-field form-field-full">
+                <label asp-for="LogoFile">لوگوی بالای برگه (PNG / JPG / WebP — حداکثر ۲ مگابایت)</label>
+                <input asp-for="LogoFile" type="file" accept=".png,.jpg,.jpeg,.webp" />
+                <span asp-validation-for="LogoFile"></span>
+                @if (!string.IsNullOrWhiteSpace(Model.CurrentLogoPath))
+                {
+                    <div class="logo-preview-box">
+                        <img src="@Model.CurrentLogoPath" alt="لوگوی فعلی" />
+                        <label class="checkbox-field">
+                            <input asp-for="RemoveLogo" type="checkbox" />
+                            حذف لوگوی فعلی
+                        </label>
+                    </div>
+                }
+            </div>
+
+            <div class="form-field form-field-full">
+                <label asp-for="FooterText">متن انتهایی و شرایط سفارش (هر خط به‌صورت یک بند چاپ می‌شود)</label>
+                <textarea asp-for="FooterText" rows="7"></textarea>
+                <span asp-validation-for="FooterText"></span>
+            </div>
+        </div>
+
+        <h2>گردش سفارش و چاپ کارگاه</h2>
+        <div class="form-grid">
+            <label><input asp-for="RequireWorkshopConfirmation" /> پذیرش و ثبت اتمام تولید توسط کارگاه الزامی باشد</label>
+            <div class="field">
+                <label asp-for="WorkshopLeadMinutes">چند دقیقه زودتر در برگهٔ کارگاه نمایش داده شود</label>
+                <input asp-for="WorkshopLeadMinutes" min="0" max="1440" />
+                <span asp-validation-for="WorkshopLeadMinutes"></span>
+            </div>
+            <div class="field">
+                <label asp-for="MinimumDeliveryDays">حداقل فاصلهٔ ثبت تا روز تحویل (روز)</label>
+                <input asp-for="MinimumDeliveryDays" min="0" max="365" />
+                <span asp-validation-for="MinimumDeliveryDays"></span>
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">ذخیره تنظیمات چاپ</button>
+        </div>
+    </form>
+</section>
+
+<section class="form-panel">
+    <h2>لوگوی منو</h2>
+    <form asp-action="MenuLogo" method="post" enctype="multipart/form-data">
+        <div class="form-field">
+            <label for="menu-logo">تصویر منو (PNG، حداکثر ۲ مگابایت)</label>
+            <input id="menu-logo" name="logo" type="file" accept="image/png" />
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">ذخیرهٔ لوگوی منو</button>
+            <button type="submit" name="reset" value="true" class="btn btn-light">بازگردانی آیکون پیش‌فرض</button>
+        </div>
+    </form>
+</section>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}
+
+@if (User.IsInRole("Admin"))
+{
+    <section class="form-panel">
+        <h2>پرداخت سفارش در صندوق راهکاران</h2>
+        <form asp-action="SaveRahkaranCashierPermission" method="post">
+            <label>
+                <input asp-for="AllowRahkaranCashierOrders" />
+                سفارش‌های جدید شعبه‌هایی که از تنظیم عمومی پیروی می‌کنند، با بیعانهٔ صفر به صندوق راهکاران ارجاع شوند
+            </label>
+            <label>
+                <input asp-for="RouteRahkaranCashierOrdersToWorkshop" />
+                سفارش صندوق راهکاران بلافاصله پس از ثبت، پیش از دریافت وجه، به کارگاه ارجاع شود
+            </label>
+            <div class="form-actions"><button class="btn btn-primary" type="submit">ذخیرهٔ روش پرداخت</button></div>
+        </form>
+    </section>
+}

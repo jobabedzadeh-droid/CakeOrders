@@ -11,13 +11,8 @@
         <h1>پیگیری پرداخت کارت‌خوان</h1>
         <p>سفارش: <strong>@Model.Order.OrderNumber</strong></p>
     </div>
-    <a class="btn btn-light" href="@ViewBag.OrderDetailsUrl">بازگشت به سفارش</a>
+    <a class="btn btn-light" href="@ViewBag.CheckoutUrl">روش‌های پرداخت</a>
 </div>
-@if (TempData["Error"] is string errorMessage)
-{
-    <div class="alert-danger">@errorMessage</div>
-}
-
 <section class="form-panel" id="paymentStatusPanel"
          data-status-url="@ViewBag.StatusUrl">
     <div class="detail-grid">
@@ -55,6 +50,7 @@
         <form asp-action="Retry" method="post">
             @Html.AntiForgeryToken()
             <input type="hidden" name="paymentId" value="@Model.Id" />
+            <input type="hidden" name="split" value="@(ViewBag.Split == true ? "true" : "false")" />
             <button type="submit" class="btn btn-primary"
                     onclick="return confirm('مطمئن هستید درخواست پرداخت مجدد به کارت‌خوان ارسال شود؟');">
                 ارسال مجدد مبلغ به کارت‌خوان
@@ -63,7 +59,7 @@
         <p class="text-muted">این گزینه فقط برای تراکنش ناموفق قطعی یا لغوشده فعال است.</p>
     </div>
     <div id="paymentActions" class="form-actions" hidden>
-        <a class="btn btn-primary" href="@ViewBag.OrderDetailsUrl">بازگشت به جزئیات سفارش</a>
+        <a class="btn btn-primary" href="@ViewBag.CheckoutUrl">انتخاب روش پرداخت</a>
         <a class="btn btn-light" asp-action="History" asp-route-orderId="@Model.OrderId">تاریخچه پرداخت‌ها</a>
     </div>
 </section>
@@ -131,6 +127,10 @@
             if (data.isFinal) {
                 stopped = true;
                 spinner.style.display = 'none';
+                if (data.nextUrl) {
+                    window.location.replace(data.nextUrl);
+                    return;
+                }
                 actions.hidden = false;
                 retryPayment.hidden = !(data.status === 'Failed' || data.status === 'Cancelled');
                 return;
