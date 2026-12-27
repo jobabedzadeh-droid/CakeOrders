@@ -1,0 +1,37 @@
+@model CakeOrders.Web.ViewModels.WorkshopManagement.CreateWorkshopViewModel
+@{
+    ViewData["Title"] = "افزودن کارگاه";
+}
+<div class="page-heading">
+    <h1>افزودن کارگاه</h1>
+    <a asp-action="Index" class="btn btn-light">بازگشت به کارگاه‌ها</a>
+</div>
+
+<section class="form-panel">
+    @if (!Model.Branches.Any())
+    {
+        <p>برای ثبت کارگاه، ابتدا یک شعبهٔ فعال تعریف کنید.</p>
+        <a asp-controller="Branches" asp-action="Create" class="btn btn-primary">افزودن شعبه</a>
+    }
+    else
+    {
+        <form asp-action="Create" method="post">
+            <div asp-validation-summary="ModelOnly"></div>
+            <div class="form-grid">
+                <div class="field">
+                    <label asp-for="Name">نام کارگاه</label>
+                    <input asp-for="Name" maxlength="100" required />
+                    <span asp-validation-for="Name"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="BranchId">شعبه</label>
+                    <select asp-for="BranchId" asp-items="Model.Branches" required>
+                        <option value="">انتخاب شعبه</option>
+                    </select>
+                    <span asp-validation-for="BranchId"></span>
+                </div>
+            </div>
+            <div class="form-actions"><button type="submit" class="btn btn-primary">ثبت کارگاه</button></div>
+        </form>
+    }
+</section>

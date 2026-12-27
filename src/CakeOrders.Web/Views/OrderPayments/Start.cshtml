@@ -1,4 +1,4 @@
-@model CakeOrders.Web.ViewModels.OrderPaymentStartViewModel
+@model CakeOrders.Web.ViewModels.Orders.OrderPaymentStartViewModel
 @using CakeOrders.Domain.Entities
 
 @{
@@ -11,9 +11,7 @@
         <p>سفارش: <strong>@Model.OrderNumber</strong></p>
     </div>
     <a class="btn btn-light"
-       asp-controller="Orders"
-       asp-action="Details"
-       asp-route-id="@Model.OrderId">بازگشت به سفارش</a>
+       asp-action="Checkout" asp-route-orderId="@Model.OrderId" asp-route-split="@Model.Split">روش‌های پرداخت</a>
 </div>
 
 <section class="form-panel">
@@ -33,6 +31,7 @@
     <form asp-action="Start" method="post">
         @Html.AntiForgeryToken()
         <input asp-for="OrderId" type="hidden" />
+        <input asp-for="Split" type="hidden" />
         <input asp-for="OrderNumber" type="hidden" />
         <input asp-for="RemainingAmount" type="hidden" />
 
@@ -51,22 +50,23 @@
                 <label asp-for="Purpose">نوع پرداخت</label>
                 <select asp-for="Purpose" id="paymentPurpose">
                     <option value="@((int)PaymentPurpose.Deposit)">دریافت بیعانه</option>
-                    <option value="@((int)PaymentPurpose.Settlement)">تسویه کامل</option>
+                    <option value="@((int)PaymentPurpose.Settlement)">پرداخت مانده</option>
                 </select>
                 <span asp-validation-for="Purpose"></span>
             </div>
 
             <div class="form-field">
                 <label asp-for="Amount">مبلغ پرداخت (ریال)</label>
-                <input asp-for="Amount"
+                <input asp-for="Amount" asp-format="{0:#}"
                        id="paymentAmount"
+                       data-money
                        type="number"
                        min="1"
                        max="@Model.RemainingAmount"
                        step="1"
                        required />
                 <span asp-validation-for="Amount"></span>
-                <small>مبلغ باید عدد صحیح و برحسب ریال باشد.</small>
+                <small>مبلغ را به ریال وارد کنید. برای پرداخت با چند کارت، بعد از مشخص شدن نتیجهٔ هر تراکنش، مبلغ کارت بعدی را ثبت کنید.</small>
             </div>
         </div>
 
@@ -77,36 +77,8 @@
 
         <div class="form-actions">
             <a class="btn btn-light"
-               asp-controller="Orders"
-               asp-action="Details"
-               asp-route-id="@Model.OrderId">انصراف</a>
+               asp-action="Checkout" asp-route-orderId="@Model.OrderId" asp-route-split="@Model.Split">انصراف</a>
             <button type="submit" class="btn btn-primary">ثبت درخواست پرداخت</button>
         </div>
     </form>
 </section>
-
-@section Scripts {
-    <script>
-        (function () {
-            const purpose = document.getElementById('paymentPurpose');
-            const amount = document.getElementById('paymentAmount');
-            const remaining = Number('@Model.RemainingAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)');
-
-            function syncPaymentAmount() {
-                const isSettlement = purpose.value === '@((int)PaymentPurpose.Settlement)';
-                if (isSettlement) {
-                    amount.value = String(remaining);
-                    amount.readOnly = true;
-                } else {
-                    amount.readOnly = false;
-                    if (!amount.value || Number(amount.value) > remaining) {
-                        amount.value = String(remaining);
-                    }
-                }
-            }
-
-            purpose.addEventListener('change', syncPaymentAmount);
-            syncPaymentAmount();
-        })();
-    </script>
-}

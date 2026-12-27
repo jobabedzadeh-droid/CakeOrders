@@ -1,0 +1,116 @@
+@model CakeOrders.Web.ViewModels.Orders.OrderCheckoutViewModel
+@using System.Globalization
+@using CakeOrders.Domain.Entities
+@using CakeOrders.Web.Helpers
+
+@{
+    ViewData["Title"] = "انتخاب روش پرداخت";
+    var purposeLabel = Model.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه";
+    var manualMethods = new (ManualPaymentMethod Method, string Label, string Icon)[]
+    {
+        (ManualPaymentMethod.CardTransfer, "کارت‌به‌کارت", "credit-card"),
+        (ManualPaymentMethod.MobilePos, "کارت‌خوان سیار", "credit-card"),
+        (ManualPaymentMethod.Cash, "نقد", "receipt-text")
+    };
+    var selected = manualMethods.FirstOrDefault(x => x.Method == Model.Method);
+    var amountLimit = Math.Floor(Model.StageRemaining).ToString(CultureInfo.InvariantCulture);
+}
+
+<div class="page-heading">
+    <div>
+        <h1>انتخاب روش پرداخت</h1>
+        <p>سفارش <bdi dir="ltr">@Model.OrderNumber</bdi></p>
+    </div>
+    <a class="btn btn-light" asp-controller="Orders" asp-action="Details" asp-route-id="@Model.OrderId">جزئیات و اشتراک‌گذاری سفارش</a>
+</div>
+
+<section class="order-delivery-summary" aria-label="زمان تحویل">
+    <div class="order-delivery-date">
+        <icon name="calendar" />
+        <div><span>تاریخ و ساعت تحویل</span><strong>@PersianDateTime.FormatTehranDelivery(Model.DeliveryAt)</strong></div>
+    </div>
+</section>
+
+<section class="form-panel" aria-label="خلاصه پرداخت">
+    <div class="detail-grid">
+        <div><small>ماندهٔ @purposeLabel</small><b>@Model.StageRemaining.ToString("N0") ریال</b></div>
+        <div><small>بیعانهٔ پرداخت‌شده</small><b>@Model.DepositAmount.ToString("N0") ریال</b></div>
+        <div><small>مجموع پرداخت‌شده</small><b>@Model.PaidAmount.ToString("N0") ریال</b></div>
+        <div><small>ماندهٔ کل سفارش</small><b>@Model.RemainingAmount.ToString("N0") ریال</b></div>
+    </div>
+</section>
+
+@if (Model.OpenPaymentId is long paymentId)
+{
+    <section class="form-panel">
+        <p>یک تراکنش کارت‌خوان در انتظار نتیجه یا بررسی است. پس از تعیین تکلیف آن می‌توانید پرداخت بعدی را ثبت کنید.</p>
+        <a class="btn btn-primary" asp-action="Wait" asp-route-paymentId="@paymentId" asp-route-split="@Model.Split">پیگیری تراکنش</a>
+    </section>
+}
+else
+{
+    <section class="form-panel">
+        <h2>@(Model.Split ? "انتخاب روش برای بخش بعدی پرداخت" : $"روش پرداخت {purposeLabel}")</h2>
+        @if (Model.Split)
+        {
+            <p>روش و مبلغ هر بخش را انتخاب کنید. پس از ثبت آن، روش بخش بعدی را انتخاب کنید.</p>
+        }
+        <div class="form-actions">
+            @foreach (var entry in manualMethods)
+            {
+                <a class="btn @(entry.Method == Model.Method ? "btn-primary" : "btn-secondary")"
+                   aria-current="@(entry.Method == Model.Method ? "true" : null)"
+                   asp-action="Checkout" asp-route-orderId="@Model.OrderId" asp-route-method="@entry.Method"
+                   asp-route-split="@Model.Split"><icon name="@entry.Icon" size="sm" />@entry.Label</a>
+            }
+            <a class="btn btn-secondary" asp-action="Start" asp-route-orderId="@Model.OrderId" asp-route-split="@Model.Split">
+                <icon name="credit-card" size="sm" />کارت‌خوان ثابت
+            </a>
+            @if (!Model.Split)
+            {
+                <a class="btn btn-secondary" asp-action="Checkout" asp-route-orderId="@Model.OrderId" asp-route-split="true">پرداخت ترکیبی</a>
+            }
+        </div>
+    </section>
+
+    @if (selected.Label is not null)
+    {
+        <section class="form-panel">
+            <h2>ثبت پرداخت @selected.Label</h2>
+            <form asp-action="ReceiveCash" method="post">
+                <input type="hidden" name="orderId" value="@Model.OrderId" />
+                <input type="hidden" name="idempotencyKey" value="@Guid.NewGuid().ToString("N")" />
+                <input type="hidden" name="purpose" value="@Model.Purpose" />
+                <input type="hidden" name="method" value="@selected.Method" />
+                <input type="hidden" name="checkout" value="true" />
+                <input type="hidden" name="split" value="@(Model.Split ? "true" : "false")" />
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label for="checkoutAmount">مبلغ دریافتی (ریال)</label>
+                        <input id="checkoutAmount" name="amount" type="number" min="1" step="1" max="@amountLimit"
+                               value="@(Model.Split ? null : amountLimit)" data-money required />
+                    </div>
+                    <div class="form-field">
+                        <label for="checkoutReference">
+                            @(selected.Method == ManualPaymentMethod.Cash ? "شماره رسید (اختیاری)" : "شمارهٔ پیگیری")
+                        </label>
+                        <input id="checkoutReference" name="receiptReference" maxlength="100"
+                               required="@(selected.Method != ManualPaymentMethod.Cash)" />
+                        @if (selected.Method != ManualPaymentMethod.Cash)
+                        {
+                            <small>رسید این پرداخت را در راهکاران دستی ثبت کنید.</small>
+                        }
+                    </div>
+                    <div class="form-field">
+                        <label for="checkoutNotes">توضیحات (اختیاری)</label>
+                        <textarea id="checkoutNotes" name="notes" maxlength="1000" rows="2"></textarea>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button class="btn btn-primary" type="submit"
+                            onclick="return confirm('دریافت واقعی این مبلغ را تأیید می‌کنید؟');">تأیید دریافت وجه</button>
+                </div>
+            </form>
+        </section>
+    }
+}

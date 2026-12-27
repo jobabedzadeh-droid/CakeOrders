@@ -1,6 +1,6 @@
-﻿using CakeOrders.Domain.Entities;
+using CakeOrders.Domain.Entities;
 using CakeOrders.Infrastructure.Data;
-using CakeOrders.Web.ViewModels;
+using CakeOrders.Web.ViewModels.BranchManagement;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -49,6 +49,7 @@ public sealed class BranchesController(CakeOrdersDbContext db) : Controller
             Name = model.Name,
             Address = model.Address,
             IsActive = model.IsActive,
+            PayAtRahkaranCashier = model.PayAtRahkaranCashier,
             CreatedAtUtc = DateTime.UtcNow
         };
 
@@ -77,6 +78,7 @@ public sealed class BranchesController(CakeOrdersDbContext db) : Controller
             Id = branch.Id,
             Name = branch.Name,
             Address = branch.Address,
+            PayAtRahkaranCashier = branch.PayAtRahkaranCashier,
             IsActive = branch.IsActive
         });
     }
@@ -110,6 +112,7 @@ public sealed class BranchesController(CakeOrdersDbContext db) : Controller
         branch.Name = model.Name;
         branch.Address = model.Address;
         branch.IsActive = model.IsActive;
+        branch.PayAtRahkaranCashier = model.PayAtRahkaranCashier;
 
         await db.SaveChangesAsync(cancellationToken);
 

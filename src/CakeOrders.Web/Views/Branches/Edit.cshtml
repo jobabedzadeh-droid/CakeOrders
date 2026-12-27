@@ -1,4 +1,4 @@
-﻿@model CakeOrders.Web.ViewModels.BranchViewModel
+@model CakeOrders.Web.ViewModels.BranchManagement.BranchViewModel
 
 @{
     var isEdit = Model.Id > 0;
@@ -38,6 +38,16 @@
                 <label asp-for="Address"></label>
                 <input asp-for="Address" />
                 <span asp-validation-for="Address" class="field-error"></span>
+            </div>
+
+            <div class="form-field">
+                <label asp-for="PayAtRahkaranCashier">روش دریافت وجه سفارش</label>
+                <select asp-for="PayAtRahkaranCashier">
+                    <option value="">طبق تنظیم عمومی</option>
+                    <option value="false">دریافت در اپ، از جمله کارت‌خوان شعبه</option>
+                    <option value="true">ارسال به صندوق راهکاران با بیعانهٔ صفر</option>
+                </select>
+                <span asp-validation-for="PayAtRahkaranCashier" class="field-error"></span>
             </div>
 
             <div class="form-field checkbox-field">

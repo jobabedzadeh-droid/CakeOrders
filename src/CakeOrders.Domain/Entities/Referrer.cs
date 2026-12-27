@@ -9,5 +9,7 @@ public sealed class Referrer
     public string Code { get; set; } = string.Empty;
     public string FirstName { get; set; } = string.Empty;
     public string LastName { get; set; } = string.Empty;
+    public string? EmployeeMobile { get; set; }
     public bool IsActive { get; set; } = true;
+    public ICollection<Order> Orders { get; set; } = new List<Order>();
 }

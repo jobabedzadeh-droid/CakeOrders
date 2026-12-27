@@ -1,0 +1,142 @@
+@model CakeOrders.Web.ViewModels.Integrations.Rahkaran.RahkaranReceiptOutboxListViewModel
+@using CakeOrders.Domain.Entities
+@using CakeOrders.Web.Helpers
+@{
+    ViewData["Title"] = "رسیدهای راهکاران";
+}
+
+<div class="page-heading">
+    <div>
+        <span class="eyebrow">RAHKARAN RECEIPTS</span>
+        <h1>رسیدهای مالی راهکاران</h1>
+        <p>مشاهده صف رسیدها، بررسی وضعیت ثبت و ارسال مجدد کنترل‌شده رسیدهای نیازمند بررسی</p>
+    </div>
+</div>
+
+<section class="form-panel">
+    <h2>ارسال و بررسی پیش از ارسال مجدد</h2>
+    <p>
+        برای رسیدهای در صف از دکمه «ارسال همین رسید» و برای رسیدهای ناموفق (نیازمند بررسی) از دکمه «بررسی و ارسال مجدد» استفاده کنید.
+        پیش از ارسال مجدد، عدم ثبت قبلی شماره رسید در صف داخلی و سفارش خرده‌فروشی راهکاران کنترل می‌شود و شماره یکتای رسید به راهکاران ارسال می‌گردد.
+    </p>
+</section>
+
+<section class="table-panel">
+    @if (Model.Items.Count == 0)
+    {
+        <div class="empty-state">
+            <h2>هنوز رسیدی در صف ثبت نشده است</h2>
+            <p>رسید پرداخت‌های نقدی و کارت‌خوان پس از ثبت در این بخش نمایش داده می‌شوند.</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table data-list-filter>
+                <thead>
+                    <tr>
+                        <th>شناسه</th>
+                        <th>شماره سند داخلی</th>
+                        <th>سفارش</th>
+                        <th>مشتری</th>
+                        <th>بابت</th>
+                        <th>روش</th>
+                        <th>مبلغ</th>
+                        <th>وضعیت و خطا</th>
+                        <th>شماره سند راهکاران</th>
+                        <th>زمان ثبت</th>
+                        <th>عملیات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr>
+                            <td>@item.Id</td>
+                            <td dir="ltr"><small>@item.LocalDocumentNumber</small></td>
+                            <td>
+                                <a asp-controller="Orders" asp-action="Details" asp-route-id="@item.OrderId">
+                                    @item.OrderNumber
+                                </a>
+                            </td>
+                            <td>
+                                @(string.IsNullOrWhiteSpace(item.CustomerName) ? "—" : item.CustomerName)
+                                @if (!string.IsNullOrWhiteSpace(item.CustomerPhone))
+                                {
+                                    <small>@item.CustomerPhone</small>
+                                }
+                            </td>
+                            <td>@(item.IsRetailInvoice ? "فاکتور و تسویه خرده‌فروشی" : item.Purpose == PaymentPurpose.Deposit ? "بیعانه" : "تسویه")</td>
+                            <td>@(item.Source == RahkaranReceiptSource.Cash ? "نقدی" : "کارت‌خوان")</td>
+                            <td>@item.Amount.ToString("N0")</td>
+                            <td>
+                                @{
+                                    var (label, tone) = item.Status switch
+                                    {
+                                        RahkaranReceiptSyncStatus.Pending => ("در انتظار ارسال", "bg-warning"),
+                                        RahkaranReceiptSyncStatus.Processing => ("در حال پردازش", "bg-info"),
+                                        RahkaranReceiptSyncStatus.Succeeded => ("ثبت‌شده", "bg-success"),
+                                        _ => ("نیازمند بررسی", "bg-danger"),
+                                    };
+                                }
+                                @if (!string.IsNullOrWhiteSpace(item.LastError))
+                                {
+                                    <button type="button" class="badge @tone receipt-error-button" aria-haspopup="dialog"
+                                            data-receipt-error="@item.LastError">@label <icon name="chevron-down" size="xs" /></button>
+                                }
+                                else
+                                {
+                                    <span class="badge @tone">@label</span>
+                                }
+                            </td>
+                            <td dir="ltr">@(string.IsNullOrWhiteSpace(item.RemoteReceiptNumber) ? "—" : item.RemoteReceiptNumber)</td>
+                            <td>@PersianDateTime.Format(item.CreatedAtUtc)</td>
+                            <td>
+                                @if (item.Status == RahkaranReceiptSyncStatus.Pending)
+                                {
+                                    <form asp-controller="RahkaranReceipts" asp-action="Dispatch" method="post"
+                                          onsubmit="return confirm('این رسید به‌صورت واقعی در راهکاران ثبت خواهد شد. آیا از صحت مبلغ، مشتری و تنظیمات مالی اطمینان دارید؟');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@item.Id" />
+                                        <button type="submit" class="btn btn-primary btn-sm">ارسال همین رسید</button>
+                                    </form>
+                                }
+                                else if (item.Status == RahkaranReceiptSyncStatus.NeedsReview && !item.InvoiceSubmissionUncertain)
+                                {
+                                    <form asp-controller="RahkaranReceipts" asp-action="Retry" method="post"
+                                          onsubmit="return confirm('ابتدا بررسی می‌شود شماره رسید @item.LocalDocumentNumber قبلاً در راهکاران ثبت نشده باشد و در صورت عدم ثبت ارسال خواهد شد. ادامه می‌دهید؟');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@item.Id" />
+                                        <button type="submit" class="btn btn-primary btn-sm">بررسی و ارسال مجدد</button>
+                                    </form>
+                                }
+                                else if (item.Status == RahkaranReceiptSyncStatus.NeedsReview && item.InvoiceSubmissionUncertain)
+                                {
+                                    @if (string.IsNullOrWhiteSpace(item.RemoteReceiptId) && string.IsNullOrWhiteSpace(item.RemoteReceiptNumber))
+                                    {
+                                        <form asp-controller="RahkaranReceipts" asp-action="Retry" method="post">
+                                            <input type="hidden" name="id" value="@item.Id" />
+                                            <label>
+                                                <input type="checkbox" name="confirmedInvoiceAbsent" value="true" required />
+                                                فهرست راهکاران را بررسی کردم و فاکتور این فروش ثبت نشده است.
+                                            </label>
+                                            <button type="submit" class="btn btn-primary btn-sm">ارسال مجدد فاکتور</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">فاکتور دارای شناسه یا شماره است. سند را در راهکاران بررسی کنید.</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
