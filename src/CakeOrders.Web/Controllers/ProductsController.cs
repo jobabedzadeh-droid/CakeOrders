@@ -8,6 +8,7 @@ using CakeOrders.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -816,6 +817,57 @@ public sealed class ProductsController(
         }
 
         return RedirectToAction(nameof(Index), new { search, categoryId, isActive, page, pageSize });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> BulkDelete(
+        List<long>? productIds,
+        string? search = null,
+        long? categoryId = null,
+        bool? isActive = null,
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var returnFilters = new { search, categoryId, isActive, page, pageSize };
+        var selectedIds = (productIds ?? []).Where(id => id > 0).Distinct().ToList();
+        if (selectedIds.Count == 0)
+        {
+            TempData["Error"] = "حداقل یک محصول را برای حذف انتخاب کنید.";
+            return RedirectToAction(nameof(Index), returnFilters);
+        }
+
+        var products = await db.Products
+            .Where(product => selectedIds.Contains(product.Id))
+            .Where(product => !db.OrderItems.Any(item => item.ProductId == product.Id))
+            .Include(product => product.WorkshopRoutings)
+            .ToListAsync(cancellationToken);
+
+        if (products.Count > 0)
+        {
+            db.ProductWorkshopRoutings.RemoveRange(products.SelectMany(product => product.WorkshopRoutings));
+            db.Products.RemoveRange(products);
+
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException ||
+                                              ex.InnerException is SqlException { Number: 547 })
+            {
+                TempData["Error"] = "محصولی حذف نشد. فهرست را دوباره بررسی کنید؛ ممکن است یکی از محصولات تغییر کرده یا در سفارشی استفاده شده باشد.";
+                return RedirectToAction(nameof(Index), returnFilters);
+            }
+
+            TempData["Success"] = $"{products.Count} محصول حذف شد.";
+        }
+
+        var skippedCount = selectedIds.Count - products.Count;
+        if (skippedCount > 0)
+            TempData["Error"] = $"{skippedCount} محصول حذف نشد؛ این محصولات در سفارش‌ها استفاده شده‌اند یا دیگر در فهرست وجود ندارند.";
+
+        return RedirectToAction(nameof(Index), returnFilters);
     }
 
     [HttpPost]

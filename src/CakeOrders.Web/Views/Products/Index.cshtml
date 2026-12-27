@@ -183,7 +183,6 @@
         <input type="hidden" name="isActive" value="@isActive" />
         <input type="hidden" name="page" value="@(page)" />
         <input type="hidden" name="pageSize" value="@pageSize" />
-        <div id="bulkProductIdsContainer"></div>
 
         <div class="bulk-action-bar__info">
             <strong id="selectedProductsCount">۰</strong>
@@ -199,6 +198,8 @@
                 }
             </select>
             <button type="submit" class="btn btn-primary btn-sm">تغییر دسته‌بندی انتخاب‌شده‌ها</button>
+            <button type="submit" id="deleteSelectedProducts" asp-action="BulkDelete"
+                    formnovalidate class="btn btn-danger btn-sm">حذف انتخاب‌شده‌ها</button>
             <button type="button" id="clearProductSelection" class="btn btn-light btn-sm">لغو انتخاب</button>
         </div>
     </form>
@@ -229,6 +230,8 @@
                     <td style="text-align:center;">
                         <input type="checkbox"
                                class="bulk-check product-select-checkbox"
+                               form="bulkCategoryForm"
+                               name="productIds"
                                value="@item.Id"
                                aria-label="انتخاب @item.Name" />
                     </td>
@@ -379,10 +382,9 @@
     const selectAll = document.getElementById('selectAllProducts');
     const rowChecks = Array.from(document.querySelectorAll('.product-select-checkbox'));
     const bulkForm = document.getElementById('bulkCategoryForm');
-    const idsContainer = document.getElementById('bulkProductIdsContainer');
+    const deleteBtn = document.getElementById('deleteSelectedProducts');
     const countLabel = document.getElementById('selectedProductsCount');
     const clearBtn = document.getElementById('clearProductSelection');
-    const targetSelect = document.getElementById('bulkTargetCategoryId');
     const numberFmt = new Intl.NumberFormat('fa-IR');
 
     if (!selectAll || !bulkForm) return;
@@ -426,19 +428,10 @@
             e.preventDefault();
             return;
         }
-        if (!targetSelect.value) {
+        if (e.submitter === deleteBtn &&
+            !window.confirm(`محصولات قابل حذف از میان ${numberFmt.format(selected.length)} مورد انتخاب‌شده برای همیشه حذف می‌شوند. ادامه می‌دهید؟`)) {
             e.preventDefault();
-            targetSelect.focus();
-            return;
         }
-        idsContainer.replaceChildren();
-        selected.forEach(cb => {
-            const hidden = document.createElement('input');
-            hidden.type = 'hidden';
-            hidden.name = 'productIds';
-            hidden.value = cb.value;
-            idsContainer.appendChild(hidden);
-        });
     });
 
     syncBulkUi();
